@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../env";
 import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
+import worker from "../index";
 import { connectClient, connectMcp, withGitHubSignIn, withGoogleSignIn } from "../testing/sign-in";
 
 const NOW = Date.parse("2026-12-19T10:00:00.000Z");
@@ -333,6 +334,66 @@ describe("wishbox_search", () => {
     const { value } = await call<{ items: { text: string }[] }>(later, "wishbox_search", { words: "shared" });
 
     expect(value.items.map((m) => m.text)).toEqual(["shared word, long"]);
+  });
+});
+
+describe("wishbox_delete", () => {
+  it("deletes the memory: afterwards it can't be listed, opened or found", async () => {
+    const client = await connect();
+    const [gone, kept] = await saveEach(client, [{ text: "deploy notes, old" }, { text: "deploy notes, new" }]);
+
+    const deleted = await call(client, "wishbox_delete", { id: gone });
+    const listed = await call<{ items: { id: string }[] }>(client, "wishbox_list");
+    const opened = await call(client, "wishbox_list", { id: gone });
+    const found = await call<{ items: { id: string }[] }>(client, "wishbox_search", { words: "deploy" });
+
+    expect(deleted).toMatchObject({ isError: false, value: { id: gone, deleted: true } });
+    expect(listed.value.items.map((m) => m.id)).toEqual([kept]);
+    expect(opened.text).toBe("Nothing in the wishbox has that id.");
+    expect(found.value.items.map((m) => m.id)).toEqual([kept]);
+  });
+
+  it("answers a missing id and another email's id alike, and leaves the other's memory as it was", async () => {
+    const owner = await connect("owner@example.com");
+    const other = await connect("other@example.com");
+    const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "private words" });
+
+    const missing = await call(other, "wishbox_delete", { id: "m_00000000" });
+    const foreign = await call(other, "wishbox_delete", { id: mine.id });
+    const found = await call<{ items: { id: string }[] }>(owner, "wishbox_search", { words: "private" });
+
+    expect(missing).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
+    expect(foreign).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
+    expect(found.value.items.map((m) => m.id)).toEqual([mine.id]);
+  });
+});
+
+describe("the daily job", () => {
+  /** Runs the scheduled handler as Cloudflare's 03:00 UTC cron does; what it logged. */
+  async function runDailyJob(): Promise<string[]> {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const cron = { cron: "0 3 * * *", scheduledTime: Date.now(), noRetry: () => {} } as unknown as ScheduledController;
+    await worker.scheduled(cron, env);
+    const lines = log.mock.calls.map((args) => args.join(" "));
+    log.mockRestore();
+    return lines;
+  }
+
+  it("deletes every expired memory, in batches, logs how many, and leaves the rest", async () => {
+    const client = await connect();
+    await saveEach(client, [...Array.from({ length: 120 }, (_, i) => ({ text: `old note ${i}`, keep: "1d" })), { text: "old note kept", keep: "2d" }]);
+
+    vi.setSystemTime(NOW + DAY_MS + 3 * 60 * 60 * 1000);
+    const first = await runDailyJob();
+    const second = await runDailyJob();
+    const later = await connect();
+    const listed = await call<{ items: { title: string }[] }>(later, "wishbox_list");
+    const found = await call<{ items: { title: string }[] }>(later, "wishbox_search", { words: "old note" });
+
+    expect(first).toEqual(["daily job: deleted 120 expired memories"]);
+    expect(second).toEqual(["daily job: deleted 0 expired memories"]);
+    expect(listed.value.items.map((m) => m.title)).toEqual(["old note kept"]);
+    expect(found.value.items.map((m) => m.title)).toEqual(["old note kept"]);
   });
 });
 

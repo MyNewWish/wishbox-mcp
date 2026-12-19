@@ -4,7 +4,7 @@
 /** The wishbox tools: their names, descriptions and inputs, each bound to the caller's email. */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listMemories, readMemory, saveMemory, searchMemories } from "../memories/memory-store";
+import { deleteMemory, listMemories, readMemory, saveMemory, searchMemories } from "../memories/memory-store";
 import type { ToolContext } from "./mcp-handler";
 import { ToolError } from "./tool-error";
 
@@ -30,6 +30,10 @@ const listInputSchema = z.object({
 const searchInputSchema = z.object({
   words: z.string().describe("The words to find, as the user gave them. Every word must match the start of a word in the title, text or tags."),
   limit: z.number().int().positive().optional().describe(`How many to return: ${DEFAULT_SEARCH_LIMIT} by default, at most ${MAX_SEARCH_LIMIT}.`),
+});
+
+const deleteInputSchema = z.object({
+  id: z.string().describe("The id of the entry to delete, as wishbox_save, wishbox_list or wishbox_search answered it."),
 });
 
 /** Runs a tool and answers with its JSON result, or with a tool error for a refusal. */
@@ -70,7 +74,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           ? listMemories(ctx.env, ctx.email, { limit: Math.min(input.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT), tag: input.tag, cursor: input.cursor })
           : readMemory(ctx.env, ctx.email, input.id),
       ),
-  );  server.registerTool(
+  );
+  server.registerTool(
     "wishbox_search",
     {
       title: "Search the wishbox",
@@ -80,5 +85,14 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => answer(() => searchMemories(ctx.env, ctx.email, input.words, Math.min(input.limit ?? DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT))),
+  );  server.registerTool(
+    "wishbox_delete",
+    {
+      title: "Delete from the wishbox",
+      description: "Permanently deletes one of the user's wishbox entries by its id. There is no undo.",
+      inputSchema: deleteInputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => answer(() => deleteMemory(ctx.env, ctx.email, input.id)),
   );
 }

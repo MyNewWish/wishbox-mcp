@@ -17,6 +17,7 @@ import { addSecurityHeaders } from "./http/security-headers";
 import { authorizeRoutes } from "./mcp/authorize-routes";
 import { mcpApiHandler } from "./mcp/mcp-handler";
 import { findOAuthServer } from "./mcp/oauth-server";
+import { deleteExpiredMemories } from "./memories/memory-store";
 
 /** Paths that need a sign-in provider: /mcp, the sign-in routes and the OAuth endpoints. */
 const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth)(\/|$)/;
@@ -62,5 +63,6 @@ export default {
   },
   async scheduled(_controller, env) {
     await ensureMigrated(env.DB);
+    console.log(`daily job: deleted ${await deleteExpiredMemories(env)} expired memories`);
   },
 } satisfies ExportedHandler<Env>;

@@ -199,3 +199,34 @@ export async function searchMemories(env: Env, email: string, words: string, lim
     .all<MemoryRow>();
   return { items: results.map((row) => ({ ...toSummary(row), text: row.text })) };
 }
+
+/** Permanently deletes one of this email's unexpired memories and its index row; refused like a missing id otherwise. */
+export async function deleteMemory(env: Env, email: string, id: string): Promise<{ id: MemoryId; deleted: true }> {
+  const now = Date.now();
+  // The index row goes first, while the memory still shows whose it is.
+  const [, deleted] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM memories_fts WHERE id IN (SELECT id FROM memories WHERE id = ? AND email = ? AND expires_at > ?)").bind(id, email, now),
+    env.DB.prepare("DELETE FROM memories WHERE id = ? AND email = ? AND expires_at > ?").bind(id, email, now),
+  ]);
+  if (!deleted?.meta.changes) throw new ToolError(NOT_FOUND_MESSAGE);
+  return { id: id as MemoryId, deleted: true };
+}
+
+const EXPIRED_BATCH_SIZE = 100;
+
+/** Permanently deletes every memory whose expiry has passed, and its index row, a batch at a time; how many it deleted. */
+export async function deleteExpiredMemories(env: Env): Promise<number> {
+  const now = Date.now();
+  // Both statements pick the same ids: the index rows go first, then their memories, in one batch.
+  const expired = `SELECT id FROM memories WHERE expires_at <= ?1 ORDER BY id LIMIT ${EXPIRED_BATCH_SIZE}`;
+  let total = 0;
+  for (;;) {
+    const [, deleted] = await env.DB.batch([
+      env.DB.prepare(`DELETE FROM memories_fts WHERE id IN (${expired})`).bind(now),
+      env.DB.prepare(`DELETE FROM memories WHERE id IN (${expired})`).bind(now),
+    ]);
+    const changes = deleted?.meta.changes ?? 0;
+    total += changes;
+    if (changes < EXPIRED_BATCH_SIZE) return total;
+  }
+}
