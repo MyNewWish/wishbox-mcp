@@ -12,6 +12,7 @@ import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { instructionsInUse, registerPrompts } from "./instructions";
 import type { McpProps } from "./oauth-server";
+import { registerTools } from "./tools";
 
 const SERVER_INFO = { name: "wishbox", title: "wishbox", version: "1.0.0" };
 
@@ -26,6 +27,7 @@ export interface ToolContext {
 function buildServer(ctx: ToolContext): McpServer {
   const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} }, instructions: instructionsInUse(ctx.env) });
   registerPrompts(server);
+  registerTools(server, ctx);
   return server;
 }
 

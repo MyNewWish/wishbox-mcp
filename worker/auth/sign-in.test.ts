@@ -148,7 +148,7 @@ describe("signing in", () => {
 
     expect(callback.status).toBe(302);
     expect(callback.headers.get("location")).not.toContain("example.com");
-    expect(await client.listTools()).toMatchObject({ tools: [] });
+    expect(await client.listTools()).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({ name: "wishbox_save" })]) });
   });
 
   it("uses GitHub's primary email, not another verified one on the list", async () => {
@@ -168,7 +168,7 @@ describe("signing in", () => {
     const { accessToken } = await connectClient(env, network, { provider: "google", email: "owner@example.com" });
 
     expect(accessToken).toBeTruthy();
-    expect(await (await connectMcp(env, accessToken ?? "")).listTools()).toMatchObject({ tools: [] });
+    expect(await (await connectMcp(env, accessToken ?? "")).listTools()).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({ name: "wishbox_save" })]) });
   });
 
   it("offers both providers when both are set up", async () => {
