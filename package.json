@@ -29,5 +29,18 @@
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
     "wrangler": "^4.175.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ALLOWED_EMAILS": {
+        "description": "The emails allowed to sign in, comma-separated, for example `you@example.com,partner@example.com`. Everyone else is refused."
+      },
+      "RETENTION_DAYS": {
+        "description": "How many days a save is kept when no `keep` is given: 1 to 365, default `30`."
+      },
+      "WISHBOX_INSTRUCTIONS": {
+        "description": "Leave empty to use the built-in instructions. Text here replaces them entirely."
+      }
+    }
   }
 }
