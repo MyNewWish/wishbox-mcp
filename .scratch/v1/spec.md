@@ -1,6 +1,6 @@
 # wishbox v1: shared memory for AI sessions, deployed to Cloudflare with one button
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
