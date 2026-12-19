@@ -31,7 +31,7 @@ authRoutes.get("/:signInProvider/callback", async (c) => {
   if (provider !== c.req.param("signInProvider")) return showError("This sign-in came back from the wrong provider.", 400, headers);
   const config = SIGN_IN_PROVIDER_CONFIGS[provider];
   const rejectApp = () =>
-    showError(`${provider === "github" ? "GitHub" : "Google"} turned down wishbox's sign-in app. Check its client id, secret and callback URL.`, 502, headers);
+    showError(`${config.name} turned down wishbox's sign-in app. Check its client id, secret and callback URL.`, 502, headers);
 
   const providerErrorCode = c.req.query("error");
   if (providerErrorCode) {

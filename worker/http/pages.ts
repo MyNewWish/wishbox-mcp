@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Server-rendered HTML pages: no script, so they work without JavaScript. */
+/** Server-rendered HTML pages that work without JavaScript; only the root page adds its optional copy-button script. */
 
 /** Text made safe to put in HTML, in element content or a quoted attribute. */
 export function escapeHtml(text: string): string {

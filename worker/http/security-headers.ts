@@ -4,8 +4,9 @@
 import type { MiddlewareHandler } from "hono";
 
 /**
- * Headers on every response the app serves. Pages are plain HTML with no script. No `form-action`: the
- * consent form's answer redirects to GitHub, Google or the MCP client, which browsers check against it.
+ * Headers on every response the app serves. The CSP allows no script; the root page alone adds its copy-button
+ * script's hash to its own CSP. No `form-action`: the consent form's answer redirects to GitHub, Google or the MCP
+ * client, which browsers check against it.
  */
 export const SECURITY_HEADERS = {
   "Content-Security-Policy": ["default-src 'none'", "style-src 'unsafe-inline'", "img-src 'self' data:", "base-uri 'none'", "frame-ancestors 'none'"].join("; "),

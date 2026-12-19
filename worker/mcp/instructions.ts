@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { Env } from "../env";
 
 /** The built-in instructions, used while `WISHBOX_INSTRUCTIONS` is empty. */
-export const BUILT_IN_INSTRUCTIONS = [
+const BUILT_IN_INSTRUCTIONS = [
   "wishbox is a store of notes shared by all of the user's AI sessions.",
   "Use these tools only when the user's message starts with `wishbox`, followed by save, list, search or delete:",
   "`wishbox save …` → wishbox_save, `wishbox list` → wishbox_list, `wishbox search …` → wishbox_search, `wishbox delete …` → wishbox_delete.",

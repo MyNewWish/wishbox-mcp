@@ -14,7 +14,7 @@ function loadSqlAsText(): Plugin {
   };
 }
 
-// Tests sit next to the code they cover: *.test.ts run, *.test-d.ts are type tests.
+/** The test setup: tests sit next to the code they cover. */
 export default defineConfig({
   plugins: [loadSqlAsText()],
   resolve: {

@@ -13,6 +13,8 @@ export interface ProviderEmail {
 
 /** What one sign-in provider needs. */
 interface SignInProviderConfig {
+  /** The name people know it by. */
+  name: string;
   authorizeUrl: string;
   scope: string;
   readClient(env: Env): { clientId: string; clientSecret: string };
@@ -74,6 +76,7 @@ async function fetchAccessToken(endpointName: string, url: string, body: URLSear
 }
 
 const GITHUB: SignInProviderConfig = {
+  name: "GitHub",
   authorizeUrl: "https://github.com/login/oauth/authorize",
   scope: "user:email",
   readClient: (env) => ({ clientId: env.GITHUB_CLIENT_ID ?? "", clientSecret: env.GITHUB_CLIENT_SECRET ?? "" }),
@@ -94,6 +97,7 @@ const GITHUB: SignInProviderConfig = {
 };
 
 const GOOGLE: SignInProviderConfig = {
+  name: "Google",
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
   scope: "openid email",
   readClient: (env) => ({ clientId: env.GOOGLE_CLIENT_ID ?? "", clientSecret: env.GOOGLE_CLIENT_SECRET ?? "" }),

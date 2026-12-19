@@ -14,10 +14,10 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { hashSha256 } from "../crypto";
 import type { Env } from "../env";
 
-export const MCP_PATH = "/mcp";
-export const AUTHORIZE_PATH = "/authorize";
-export const TOKEN_PATH = "/oauth/token";
-export const REGISTER_PATH = "/oauth/register";
+const MCP_PATH = "/mcp";
+const AUTHORIZE_PATH = "/authorize";
+const TOKEN_PATH = "/oauth/token";
+const REGISTER_PATH = "/oauth/register";
 
 /** A day: a revoked client's tokens are deleted at once, and fewer refreshes spare KV's 1,000 writes a day. */
 const ACCESS_TOKEN_TTL_SECONDS = 86_400;

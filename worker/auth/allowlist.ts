@@ -9,7 +9,7 @@ export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 /** A comma-separated list of emails, trimmed and lower case. */
-export function parseEmailList(text: string | undefined): string[] {
+function parseEmailList(text: string | undefined): string[] {
   return (text ?? "")
     .split(",")
     .map((email) => email.trim().toLowerCase())

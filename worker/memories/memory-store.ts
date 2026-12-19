@@ -72,7 +72,7 @@ interface MemoryRow {
 }
 
 /** Answered for an id that is missing, expired or another email's, all alike. */
-export const NOT_FOUND_MESSAGE = "Nothing in the wishbox has that id.";
+const NOT_FOUND_MESSAGE = "Nothing in the wishbox has that id.";
 /** The most UTF-8 bytes a memory's text may hold. */
 export const MAX_TEXT_BYTES = 10 * 1024;
 /** The most characters a title may hold. */

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** File types that must carry the header. */
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".css", ".sql"];
+const SOURCE_EXTENSIONS = [".ts", ".js", ".mjs", ".sql"];
 /** Folders whose files are not ours or are generated. */
 const SKIPPED_FOLDERS = ["node_modules/", "dist/", ".out/", ".wrangler/"];
 const SPDX_LINE = /SPDX-License-Identifier: AGPL-3\.0-only/;

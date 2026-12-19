@@ -24,6 +24,7 @@ function convert(value: string, type: GetType): unknown {
   return value;
 }
 
+/** An in-memory KVNamespace that honours expiry against Date.now(). */
 export class FakeKV {
   readonly entries = new Map<string, Entry>();
 

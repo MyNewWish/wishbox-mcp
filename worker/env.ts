@@ -7,6 +7,7 @@
  */
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
+/** What the Worker gets from Cloudflare on every request and cron run. */
 export interface Env {
   DB: D1Database;
   /** workers-oauth-provider's store for MCP clients, grants and tokens, and the generated cookie key. */

@@ -22,8 +22,6 @@ export interface UpstreamData {
   codeVerifier: string;
 }
 
-const PROVIDER_NAMES: Record<SignInProvider, string> = { github: "GitHub", google: "Google" };
-
 /** The MCP authorisation helpers workers-oauth-provider puts on the env. */
 export function readHelpers(c: Context<AppEnv>): OAuthHelpers {
   const helpers = c.env.OAUTH_PROVIDER;
@@ -50,7 +48,7 @@ function renderConsent(details: ConsentDescription, handle: string, providers: S
   const client = escapeHtml(details.clientName);
   const domain = details.clientDomain ? ` (${escapeHtml(details.clientDomain)})` : "";
   const loopback = details.redirectIsLoopback ? " That is an app on this computer: approve only if you just started connecting it." : "";
-  const buttons = providers.map((p) => `<button name="provider" value="${p}">Approve and sign in with ${PROVIDER_NAMES[p]}</button>`).join("");
+  const buttons = providers.map((p) => `<button name="provider" value="${p}">Approve and sign in with ${SIGN_IN_PROVIDER_CONFIGS[p].name}</button>`).join("");
   return renderPage(
     "Connect an AI app to wishbox",
     `<p><strong>${client}</strong>${domain} asks to use your wishbox. After you sign in, it is sent to <strong>${escapeHtml(details.redirectHost)}</strong>.${loopback}</p>

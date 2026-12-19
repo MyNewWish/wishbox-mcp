@@ -17,9 +17,7 @@ describe("findFilesMissingHeader", () => {
     expect(
       check({
         "worker/index.ts": `${TS_HEADER}\nexport {};\n`,
-        "web/app.tsx": `${TS_HEADER}export {};\n`,
         "scripts/setup.mjs": `#!/usr/bin/env node\n${TS_HEADER}`,
-        "web/styles.css": "/* SPDX-License-Identifier: AGPL-3.0-only */\n/* Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com> */\n",
         "migrations/0001_initial.sql": "-- SPDX-License-Identifier: AGPL-3.0-only\n-- Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>\n",
       }),
     ).toEqual([]);
@@ -29,11 +27,10 @@ describe("findFilesMissingHeader", () => {
     expect(
       check({
         "worker/a.ts": "export {};\n",
-        "web/b.css": "body {}\n",
         "migrations/0002_x.sql": "CREATE TABLE x (id TEXT);\n",
         "worker/c.ts": `export {};\n${TS_HEADER}`,
       }),
-    ).toEqual(["worker/a.ts", "web/b.css", "migrations/0002_x.sql", "worker/c.ts"]);
+    ).toEqual(["worker/a.ts", "migrations/0002_x.sql", "worker/c.ts"]);
   });
 
   it("accepts the year a file was first written", () => {
