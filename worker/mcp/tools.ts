@@ -4,12 +4,14 @@
 /** The wishbox tools: their names, descriptions and inputs, each bound to the caller's email. */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listMemories, readMemory, saveMemory } from "../memories/memory-store";
+import { listMemories, readMemory, saveMemory, searchMemories } from "../memories/memory-store";
 import type { ToolContext } from "./mcp-handler";
 import { ToolError } from "./tool-error";
 
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 100;
+const DEFAULT_SEARCH_LIMIT = 10;
+const MAX_SEARCH_LIMIT = 50;
 
 const saveInputSchema = z.object({
   text: z.string().describe("What to keep, at most 10 KB."),
@@ -23,6 +25,11 @@ const listInputSchema = z.object({
   tag: z.string().optional().describe("Only entries with this tag."),
   cursor: z.string().optional().describe("The cursor from the previous answer, for the next page."),
   id: z.string().optional().describe("Open this one entry in full, with its text."),
+});
+
+const searchInputSchema = z.object({
+  words: z.string().describe("The words to find, as the user gave them. Every word must match the start of a word in the title, text or tags."),
+  limit: z.number().int().positive().optional().describe(`How many to return: ${DEFAULT_SEARCH_LIMIT} by default, at most ${MAX_SEARCH_LIMIT}.`),
 });
 
 /** Runs a tool and answers with its JSON result, or with a tool error for a refusal. */
@@ -63,5 +70,15 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
           ? listMemories(ctx.env, ctx.email, { limit: Math.min(input.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT), tag: input.tag, cursor: input.cursor })
           : readMemory(ctx.env, ctx.email, input.id),
       ),
+  );  server.registerTool(
+    "wishbox_search",
+    {
+      title: "Search the wishbox",
+      description:
+        "Finds the user's wishbox entries containing every word given, each matching the start of a word in the title, text or tags. Answers them newest first with id, title, tags, text, saved and expiry times (UTC ISO 8601).",
+      inputSchema: searchInputSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) => answer(() => searchMemories(ctx.env, ctx.email, input.words, Math.min(input.limit ?? DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT))),
   );
 }

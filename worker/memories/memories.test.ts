@@ -41,6 +41,16 @@ async function call<T = Record<string, unknown>>(client: Client, name: string, a
   return { isError: result.isError === true, value: (result.isError ? null : JSON.parse(text)) as T, text };
 }
 
+/** Saves each in turn, a minute apart, so they list in the reverse order; their ids in saving order. */
+async function saveEach(client: Client, items: { text: string; title?: string; tags?: string[]; keep?: string }[]): Promise<string[]> {
+  const ids: string[] = [];
+  for (const item of items) {
+    ids.push((await call<{ id: string }>(client, "wishbox_save", item)).value.id);
+    vi.setSystemTime(Date.now() + 60_000);
+  }
+  return ids;
+}
+
 describe("wishbox_save", () => {
   it("returns the new id, the title, and the saved and expiry times in UTC ISO 8601", async () => {
     const client = await connect();
@@ -131,15 +141,6 @@ describe("wishbox_save", () => {
 
 describe("wishbox_list", () => {
   /** Saves one memory a minute apart, so their order is known. */
-  async function saveEach(client: Client, items: { text: string; tags?: string[]; keep?: string }[]): Promise<string[]> {
-    const ids: string[] = [];
-    for (const item of items) {
-      ids.push((await call<{ id: string }>(client, "wishbox_save", item)).value.id);
-      vi.setSystemTime(Date.now() + 60_000);
-    }
-    return ids;
-  }
-
   it("lists id, title, tags, saved and expiry times, newest first, without the text", async () => {
     const client = await connect();
     const [first, second] = await saveEach(client, [{ text: "first\nbody", tags: ["Deploy", " Ops "] }, { text: "second" }]);
@@ -247,6 +248,94 @@ describe("wishbox_list", () => {
   });
 });
 
+describe("wishbox_search", () => {
+  it("finds a memory by a word in its text, with its full text and times", async () => {
+    const client = await connect();
+    const [id] = await saveEach(client, [{ text: "Deploy notes\nRun the migrations first", tags: ["ops"] }, { text: "unrelated" }]);
+
+    const { isError, value } = await call<{ items: unknown[] }>(client, "wishbox_search", { words: "migrations" });
+
+    expect(isError).toBe(false);
+    expect(value.items).toEqual([
+      {
+        id,
+        title: "Deploy notes",
+        tags: ["ops"],
+        text: "Deploy notes\nRun the migrations first",
+        saved: "2026-12-19T10:00:00.000Z",
+        expires: "2027-01-18T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("needs every word, each matching the start of a word in the title, text or tags", async () => {
+    const client = await connect();
+    await saveEach(client, [
+      { text: "We deployed on Friday", title: "Release" },
+      { text: "Friday lunch" },
+      { text: "Nothing here", title: "Deployment checklist" },
+      { text: "Rollback steps", tags: ["deploys"] },
+      { text: "redeploy is not a word start" },
+    ]);
+
+    const both = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "DEPLOY friday" });
+    const one = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "deploy" });
+
+    expect(both.value.items.map((m) => m.text)).toEqual(["We deployed on Friday"]);
+    expect(one.value.items.map((m) => m.text)).toEqual(["Rollback steps", "Nothing here", "We deployed on Friday"]);
+  });
+
+  it.each(['"', "NEAR(a b)", "title:x", "a OR b", "-x", "deploy*", "^start", "(", "'"])("treats search syntax in %j as plain words", async (words) => {
+    const client = await connect();
+    await saveEach(client, [{ text: "title x a b deploy start" }]);
+
+    const { isError, value } = await call<{ items: unknown[] }>(client, "wishbox_search", { words });
+
+    expect(isError).toBe(false);
+    expect(Array.isArray(value.items)).toBe(true);
+  });
+
+  it("finds an OR in the words only as the word itself", async () => {
+    const client = await connect();
+    await saveEach(client, [{ text: "cats" }, { text: "dogs" }, { text: "cats or dogs" }]);
+
+    const { value } = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "cats OR dogs" });
+
+    expect(value.items.map((m) => m.text)).toEqual(["cats or dogs"]);
+  });
+
+  it("refuses words with nothing to search for", async () => {
+    const client = await connect();
+
+    const { isError, text } = await call(client, "wishbox_search", { words: "  " });
+
+    expect(isError).toBe(true);
+    expect(text).toBe("Give at least one word to search for.");
+  });
+
+  it("returns 10 by default, newest first, and lowers a limit above 50 to 50", async () => {
+    const client = await connect();
+    await saveEach(client, Array.from({ length: 55 }, (_, i) => ({ text: `note ${i}` })));
+
+    const byDefault = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "note" });
+    const lowered = await call<{ items: unknown[] }>(client, "wishbox_search", { words: "note", limit: 500 });
+
+    expect(byDefault.value.items.map((m) => m.text)).toEqual(Array.from({ length: 10 }, (_, i) => `note ${54 - i}`));
+    expect(lowered.value.items).toHaveLength(50);
+  });
+
+  it("never finds a memory past its expiry", async () => {
+    const client = await connect();
+    await saveEach(client, [{ text: "shared word, short", keep: "1d" }, { text: "shared word, long" }]);
+
+    vi.setSystemTime(NOW + DAY_MS);
+    const later = await connect();
+    const { value } = await call<{ items: { text: string }[] }>(later, "wishbox_search", { words: "shared" });
+
+    expect(value.items.map((m) => m.text)).toEqual(["shared word, long"]);
+  });
+});
+
 describe("whose memories", () => {
   it("never lists or opens another email's memories; their id answers like a missing one", async () => {
     const owner = await connect("owner@example.com");
@@ -260,6 +349,18 @@ describe("whose memories", () => {
     expect(listed.value.items).toHaveLength(1);
     expect(listed.value.items[0]!.id).not.toBe(mine.id);
     expect(opened).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
+  });
+
+  it("never finds another email's memories with the same words", async () => {
+    const owner = await connect("owner@example.com");
+    const other = await connect("other@example.com");
+    const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "same words" });
+    const { value: theirs } = await call<{ id: string }>(other, "wishbox_save", { text: "same words" });
+
+    const found = await call<{ items: { id: string }[] }>(other, "wishbox_search", { words: "same words" });
+
+    expect(found.value.items.map((m) => m.id)).toEqual([theirs.id]);
+    expect(mine.id).not.toBe(theirs.id);
   });
 
   it("shows the same memories to one email signed in with GitHub and with Google, whatever its case", async () => {

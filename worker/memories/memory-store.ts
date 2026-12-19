@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Memories in D1: saving, listing and opening them. Every read is limited to the caller's email and hides
+ * Memories in D1: saving, listing, searching and opening them. Every read is limited to the caller's email and hides
  * memories whose expiry has passed, so another email's id and an expired one look exactly like a missing one.
  */
 import type { Env } from "../env";
@@ -125,9 +125,18 @@ export async function saveMemory(env: Env, email: string, input: MemoryInput): P
   const id = createMemoryId();
   const savedAt = Date.now();
   const expiresAt = savedAt + keepDays * DAY_MS;
-  await env.DB.prepare("INSERT INTO memories (id, email, title, text, tags, saved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, email, title, input.text, JSON.stringify(tags), savedAt, expiresAt)
-    .run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO memories (id, email, title, text, tags, saved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
+      id,
+      email,
+      title,
+      input.text,
+      JSON.stringify(tags),
+      savedAt,
+      expiresAt,
+    ),
+    env.DB.prepare("INSERT INTO memories_fts (id, title, text, tags) VALUES (?, ?, ?, ?)").bind(id, title, input.text, tags.join(" ")),
+  ]);
   return { id, title, saved: toIso(savedAt), expires: toIso(expiresAt) };
 }
 
@@ -162,4 +171,31 @@ export async function readMemory(env: Env, email: string, id: string): Promise<M
     .first<MemoryRow>();
   if (!row) throw new ToolError(NOT_FOUND_MESSAGE);
   return { ...toSummary(row), text: row.text };
+}
+
+/**
+ * The words as an FTS5 query: each one quoted, so search syntax in them is plain text, and matched as a word start.
+ * Every word must match, as FTS5 joins terms with AND.
+ */
+function toMatchQuery(words: string): string {
+  return words
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `"${word.replaceAll('"', '""')}"*`)
+    .join(" ");
+}
+
+/** This email's unexpired memories containing every word in title, text or tags, in full, newest first. */
+export async function searchMemories(env: Env, email: string, words: string, limit: number): Promise<{ items: MemoryDetail[] }> {
+  const query = toMatchQuery(words);
+  if (!query) throw new ToolError("Give at least one word to search for.");
+  const { results } = await env.DB.prepare(
+    `SELECT m.id, m.title, m.text, m.tags, m.saved_at, m.expires_at FROM memories_fts
+     JOIN memories m ON m.id = memories_fts.id
+     WHERE memories_fts MATCH ?1 AND m.email = ?2 AND m.expires_at > ?3
+     ORDER BY m.saved_at DESC, m.id DESC LIMIT ?4`,
+  )
+    .bind(query, email, Date.now(), limit)
+    .all<MemoryRow>();
+  return { items: results.map((row) => ({ ...toSummary(row), text: row.text })) };
 }
