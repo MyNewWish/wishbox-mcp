@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wishbox",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // MCP clients that identify by a metadata document URL: fetches of it may only reach the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  // Keep variables and secrets added in the dashboard across deploys.
+  "keep_vars": true,
+  // Migration files are bundled as text and applied by the Worker on its first request.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "observability": { "enabled": true },
+  // No ids: wrangler creates the database and namespace on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "wishbox", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // The daily job that deletes expired memories, at 03:00 UTC.
+  "triggers": { "crons": ["0 3 * * *"] },
+  // GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET (and optionally GOOGLE_*) are secrets added in the dashboard after deploying.
+  "vars": {
+    "ALLOWED_EMAILS": "",
+    "RETENTION_DAYS": "30",
+    "WISHBOX_INSTRUCTIONS": ""
+  }
+}

@@ -1,0 +1,6 @@
+{
+  // The test config and scripts, which run in Node.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "allowJs": true, "checkJs": true },
+  "include": ["vitest.config.ts", "scripts"]
+}

@@ -1,0 +1,6 @@
+{
+  // The Worker. Also what editors use for worker/.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] },
+  "include": ["worker"]
+}
