@@ -11,6 +11,7 @@ import { authRoutes } from "./auth/routes";
 import { ensureMigrated } from "./db/migrate";
 import type { Env } from "./env";
 import type { AppEnv } from "./http/app-env";
+import { renderHomePage } from "./http/home-page";
 import { escapeHtml, renderPage } from "./http/pages";
 import { addSecurityHeaders } from "./http/security-headers";
 import { authorizeRoutes } from "./mcp/authorize-routes";
@@ -33,8 +34,7 @@ app.use(async (c, next) => {
   await next();
 });
 
-// shortcut: a placeholder until the setup and connect page (ticket 06).
-app.get("/", () => renderPage("wishbox", "<p>wishbox is running.</p>"));
+app.get("/", (c) => renderHomePage(c.env, new URL(c.req.url).origin));
 app.route("/auth", authRoutes);
 app.route("/", authorizeRoutes);
 

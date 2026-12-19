@@ -17,10 +17,10 @@ export const SECURITY_HEADERS = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 } as const;
 
-/** Hono middleware that sets SECURITY_HEADERS on every response. */
+/** Hono middleware that sets SECURITY_HEADERS on every response, keeping a header a route set itself. */
 export function addSecurityHeaders(): MiddlewareHandler {
   return async (c, next) => {
     await next();
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!c.res.headers.has(name)) c.res.headers.set(name, value);
   };
 }
