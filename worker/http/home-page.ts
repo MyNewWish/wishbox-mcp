@@ -9,6 +9,7 @@ import { listSignInProviders } from "../auth/allowlist";
 import type { Env } from "../env";
 import { buildCallbackUrl } from "../mcp/authorize-routes";
 import { instructionsInUse } from "../mcp/instructions";
+import { MAX_KEEP_DAYS, readRetentionDays } from "../memories/retention";
 import { escapeHtml, renderPage } from "./pages";
 import { SECURITY_HEADERS } from "./security-headers";
 
@@ -75,7 +76,7 @@ function renderConnectGuide(env: Env, origin: string): string {
 </ul>
 <p>Saying "remember this" without <code>wishbox</code> leaves it to your AI app.</p>
 <h2>How long things are kept</h2>
-<p>A save is kept for ${escapeHtml(env.RETENTION_DAYS.trim())} days, unless you ask for another time such as <code>keep 2w</code>, <code>keep 6m</code> or <code>keep 1y</code>: at least 1 day and at most 365 days. Expired saves are deleted every day.</p>
+<p>A save is kept for ${readRetentionDays(env)} days, unless you ask for another time such as <code>keep 2w</code>, <code>keep 6m</code> or <code>keep 1y</code>: at least 1 day and at most ${MAX_KEEP_DAYS} days. Expired saves are deleted every day.</p>
 <h2>Instructions in use</h2>
 <p>${isBuiltIn ? "The built-in instructions:" : "From <code>WISHBOX_INSTRUCTIONS</code>:"}</p>
 <pre>${escapeHtml(instructionsInUse(env))}</pre>

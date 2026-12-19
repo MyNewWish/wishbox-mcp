@@ -88,6 +88,14 @@ describe("the page once sign-in is set up", () => {
     expect(html).toContain("at most 365 days");
   });
 
+  it("shows the days actually used when RETENTION_DAYS is out of range", async () => {
+    const env = Object.assign(withGitHubSignIn(createFakeEnv()), { RETENTION_DAYS: "999" });
+
+    const html = await (await send(env, "/")).text();
+
+    expect(html).toContain("kept for 30 days");
+  });
+
   it("shows the built-in instructions and that clients see changes after reconnecting", async () => {
     const html = await (await send(withGitHubSignIn(createFakeEnv()), "/")).text();
 
