@@ -62,8 +62,8 @@ describe("wishbox_save", () => {
     expect(value).toEqual({
       id: expect.stringMatching(/^m_[a-z0-9]{8}$/),
       title: "Deploy with npm run deploy",
-      saved: "2026-12-19T10:00:00.000Z",
-      expires: "2027-01-18T10:00:00.000Z",
+      savedAt: "2026-12-19T10:00:00.000Z",
+      expiresAt: "2027-01-18T10:00:00.000Z",
     });
   });
 
@@ -118,7 +118,7 @@ describe("wishbox_save", () => {
 
     const { value } = await call(client, "wishbox_save", { text: "a", keep });
 
-    expect(value.expires).toBe(new Date(NOW + days * DAY_MS).toISOString());
+    expect(value.expiresAt).toBe(new Date(NOW + days * DAY_MS).toISOString());
   });
 
   it("keeps it RETENTION_DAYS days without a keep, read on every call", async () => {
@@ -127,7 +127,7 @@ describe("wishbox_save", () => {
 
     const { value } = await call(client, "wishbox_save", { text: "a" });
 
-    expect(value.expires).toBe("2026-12-26T10:00:00.000Z");
+    expect(value.expiresAt).toBe("2026-12-26T10:00:00.000Z");
   });
 
   it("falls back to 30 days when RETENTION_DAYS isn't a whole number from 1 to 365", async () => {
@@ -136,7 +136,7 @@ describe("wishbox_save", () => {
 
     const { value } = await call(client, "wishbox_save", { text: "a" });
 
-    expect(value.expires).toBe("2027-01-18T10:00:00.000Z");
+    expect(value.expiresAt).toBe("2027-01-18T10:00:00.000Z");
   });
 });
 
@@ -150,8 +150,8 @@ describe("wishbox_list", () => {
 
     expect(value).toEqual({
       items: [
-        { id: second, title: "second", tags: [], saved: "2026-12-19T10:01:00.000Z", expires: "2027-01-18T10:01:00.000Z" },
-        { id: first, title: "first", tags: ["deploy", "ops"], saved: "2026-12-19T10:00:00.000Z", expires: "2027-01-18T10:00:00.000Z" },
+        { id: second, title: "second", tags: [], savedAt: "2026-12-19T10:01:00.000Z", expiresAt: "2027-01-18T10:01:00.000Z" },
+        { id: first, title: "first", tags: ["deploy", "ops"], savedAt: "2026-12-19T10:00:00.000Z", expiresAt: "2027-01-18T10:00:00.000Z" },
       ],
       cursor: null,
     });
@@ -222,7 +222,7 @@ describe("wishbox_list", () => {
 
     const { value } = await call(client, "wishbox_list", { id });
 
-    expect(value).toEqual({ id, title: "title line", text: "title line\nthe body", tags: ["ops"], saved: "2026-12-19T10:00:00.000Z", expires: "2027-01-18T10:00:00.000Z" });
+    expect(value).toEqual({ id, title: "title line", text: "title line\nthe body", tags: ["ops"], savedAt: "2026-12-19T10:00:00.000Z", expiresAt: "2027-01-18T10:00:00.000Z" });
   });
 
   it("answers a missing id with a tool error", async () => {
@@ -263,8 +263,8 @@ describe("wishbox_search", () => {
         title: "Deploy notes",
         tags: ["ops"],
         text: "Deploy notes\nRun the migrations first",
-        saved: "2026-12-19T10:00:00.000Z",
-        expires: "2027-01-18T10:00:00.000Z",
+        savedAt: "2026-12-19T10:00:00.000Z",
+        expiresAt: "2027-01-18T10:00:00.000Z",
       },
     ]);
   });
@@ -286,7 +286,7 @@ describe("wishbox_search", () => {
     expect(one.value.items.map((m) => m.text)).toEqual(["Rollback steps", "Nothing here", "We deployed on Friday"]);
   });
 
-  it.each(['"', "NEAR(a b)", "title:x", "a OR b", "-x", "deploy*", "^start", "(", "'"])("treats search syntax in %j as plain words", async (words) => {
+  it.each(['"a"', "NEAR(a b)", "title:x", "a OR b", "-x", "deploy*", "^start", "(a", "a'"])("treats search syntax in %j as plain words", async (words) => {
     const client = await connect();
     await saveEach(client, [{ text: "title x a b deploy start" }]);
 
@@ -305,13 +305,23 @@ describe("wishbox_search", () => {
     expect(value.items.map((m) => m.text)).toEqual(["cats or dogs"]);
   });
 
-  it("refuses words with nothing to search for", async () => {
+  it.each(["  ", "-", '- " ( \' ?'])("refuses %j, which has nothing to search for", async (words) => {
     const client = await connect();
 
-    const { isError, text } = await call(client, "wishbox_search", { words: "  " });
+    const { isError, text } = await call(client, "wishbox_search", { words });
 
     expect(isError).toBe(true);
     expect(text).toBe("Give at least one word to search for.");
+  });
+
+  it("skips words without a letter or digit", async () => {
+    const client = await connect();
+    await saveEach(client, [{ text: "deploy notes" }, { text: "other" }]);
+
+    const { isError, value } = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "deploy - ." });
+
+    expect(isError).toBe(false);
+    expect(value.items.map((m) => m.text)).toEqual(["deploy notes"]);
   });
 
   it("returns 10 by default, newest first, and lowers a limit above 50 to 50", async () => {

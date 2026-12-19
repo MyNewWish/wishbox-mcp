@@ -4,9 +4,21 @@
 /** The wishbox tools: their names, descriptions and inputs, each bound to the caller's email. */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { deleteMemory, listMemories, readMemory, saveMemory, searchMemories } from "../memories/memory-store";
+import { MemoryError } from "../memories/memory-error";
+import {
+  deleteMemory,
+  listMemories,
+  MAX_TAG_COUNT,
+  MAX_TAG_LENGTH,
+  MAX_TEXT_BYTES,
+  MAX_TITLE_LENGTH,
+  parseMemoryId,
+  readMemory,
+  saveMemory,
+  searchMemories,
+} from "../memories/memory-store";
+import { MAX_KEEP_DAYS } from "../memories/retention";
 import type { ToolContext } from "./mcp-handler";
-import { ToolError } from "./tool-error";
 
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 100;
@@ -14,10 +26,10 @@ const DEFAULT_SEARCH_LIMIT = 10;
 const MAX_SEARCH_LIMIT = 50;
 
 const saveInputSchema = z.object({
-  text: z.string().describe("What to keep, at most 10 KB."),
-  title: z.string().optional().describe("A short title, at most 100 characters. Defaults to the text's first line."),
-  tags: z.array(z.string()).optional().describe("Up to 10 tags, each at most 30 characters, no commas."),
-  keep: z.string().optional().describe("How long to keep it: <n>d, <n>w, <n>m (30 days) or <n>y (365 days), at most 1 year. Defaults to the owner's setting."),
+  text: z.string().describe(`What to keep, at most ${MAX_TEXT_BYTES / 1024} KB.`),
+  title: z.string().optional().describe(`A short title, at most ${MAX_TITLE_LENGTH} characters. Defaults to the text's first line.`),
+  tags: z.array(z.string()).optional().describe(`Up to ${MAX_TAG_COUNT} tags, each at most ${MAX_TAG_LENGTH} characters, no commas.`),
+  keep: z.string().optional().describe(`How long to keep it: <n>d, <n>w, <n>m (30 days) or <n>y (365 days), at most 1 year (${MAX_KEEP_DAYS} days). Defaults to the owner's setting.`),
 });
 
 const listInputSchema = z.object({
@@ -36,12 +48,12 @@ const deleteInputSchema = z.object({
   id: z.string().describe("The id of the entry to delete, as wishbox_save, wishbox_list or wishbox_search answered it."),
 });
 
-/** Runs a tool and answers with its JSON result, or with a tool error for a refusal. */
+/** Runs a tool and answers with its JSON result, or with a tool error for a refusal the AI can act on. */
 async function answer(run: () => Promise<unknown>) {
   try {
     return { content: [{ type: "text" as const, text: JSON.stringify(await run()) }] };
   } catch (error) {
-    if (error instanceof ToolError) return { isError: true, content: [{ type: "text" as const, text: error.message }] };
+    if (error instanceof MemoryError) return { isError: true, content: [{ type: "text" as const, text: error.message }] };
     throw error;
   }
 }
@@ -72,7 +84,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       answer(() =>
         input.id === undefined
           ? listMemories(ctx.env, ctx.email, { limit: Math.min(input.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT), tag: input.tag, cursor: input.cursor })
-          : readMemory(ctx.env, ctx.email, input.id),
+          : readMemory(ctx.env, ctx.email, parseMemoryId(input.id)),
       ),
   );
   server.registerTool(
@@ -85,7 +97,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => answer(() => searchMemories(ctx.env, ctx.email, input.words, Math.min(input.limit ?? DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT))),
-  );  server.registerTool(
+  );
+  server.registerTool(
     "wishbox_delete",
     {
       title: "Delete from the wishbox",
@@ -93,6 +106,6 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       inputSchema: deleteInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
-    (input) => answer(() => deleteMemory(ctx.env, ctx.email, input.id)),
+    (input) => answer(() => deleteMemory(ctx.env, ctx.email, parseMemoryId(input.id))),
   );
 }

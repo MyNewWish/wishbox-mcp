@@ -63,6 +63,7 @@ export default {
   },
   async scheduled(_controller, env) {
     await ensureMigrated(env.DB);
-    console.log(`daily job: deleted ${await deleteExpiredMemories(env)} expired memories`);
+    const deletedCount = await deleteExpiredMemories(env);
+    console.log(`daily job: deleted ${deletedCount} expired memories`);
   },
 } satisfies ExportedHandler<Env>;

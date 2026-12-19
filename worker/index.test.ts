@@ -3,7 +3,7 @@
 
 // The Worker as a whole: headers, and migrations applied on the first request or cron run.
 import { describe, expect, it, vi } from "vitest";
-import { createFakeContext, createFakeEnv, type FakeD1 } from "./testing/fake-env";
+import { createFakeContext, createFakeEnv, type FakeEnv } from "./testing/fake-env";
 
 /** A fresh copy of the Worker module, as a new isolate would load it after a deploy. */
 async function loadWorker() {
@@ -15,9 +15,14 @@ function buildRequest(path: string): Request {
   return new Request(`https://wishbox.example.workers.dev${path}`);
 }
 
-/** Whether wrangler's migration ledger exists, which the Worker creates when it migrates. */
-function hasMigrated(db: FakeD1): boolean {
-  return db.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'").length === 1;
+/** Runs the daily job as Cloudflare's cron does; what it logged. */
+async function runDailyJob(worker: Awaited<ReturnType<typeof loadWorker>>, env: FakeEnv): Promise<string[]> {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const cron = { cron: "0 3 * * *", scheduledTime: 0, noRetry: () => {} } as unknown as ScheduledController;
+  await worker.scheduled(cron, env);
+  const lines = log.mock.calls.map((args) => args.join(" "));
+  log.mockRestore();
+  return lines;
 }
 
 describe("the Worker", () => {
@@ -32,35 +37,25 @@ describe("the Worker", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
-  it("migrates the database on the first request", async () => {
-    const worker = await loadWorker();
-    const env = createFakeEnv();
-
-    const response = await worker.fetch(buildRequest("/"), env, createFakeContext());
-
-    expect(response.status).toBe(200);
-    expect(hasMigrated(env.DB)).toBe(true);
-  });
-
-  it("does not touch the schema again on later requests", async () => {
+  it("keeps serving the page once migrated, even while the database is down", async () => {
     const worker = await loadWorker();
     const env = createFakeEnv();
     await worker.fetch(buildRequest("/"), env, createFakeContext());
-    env.DB.failNext = /d1_migrations/;
+    env.DB.isDown = true;
 
     const response = await worker.fetch(buildRequest("/"), env, createFakeContext());
 
     expect(response.status).toBe(200);
-    expect(env.DB.failNext).not.toBeNull();
   });
 
-  it("answers 500 while the database is unreachable and migrates on the next request", async () => {
+  it("answers 500 while the database is down and migrates on the next request", async () => {
     const worker = await loadWorker();
     const env = createFakeEnv();
-    env.DB.failNext = /d1_migrations/;
+    env.DB.isDown = true;
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
 
     const failed = await worker.fetch(buildRequest("/"), env, createFakeContext());
+    env.DB.isDown = false;
     const next = await worker.fetch(buildRequest("/"), env, createFakeContext());
 
     expect(failed.status).toBe(500);
@@ -68,13 +63,9 @@ describe("the Worker", () => {
     expect(next.status).toBe(200);
   });
 
-  it("migrates from the daily job too", async () => {
+  it("migrates from the daily job on a new database, then runs it", async () => {
     const worker = await loadWorker();
-    const env = createFakeEnv();
-    const cron = { cron: "0 3 * * *", scheduledTime: 0, noRetry: () => {} } as unknown as ScheduledController;
 
-    await worker.scheduled(cron, env);
-
-    expect(hasMigrated(env.DB)).toBe(true);
+    expect(await runDailyJob(worker, createFakeEnv())).toEqual(["daily job: deleted 0 expired memories"]);
   });
 });

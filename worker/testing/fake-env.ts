@@ -45,8 +45,8 @@ class FakeStatement {
 /** An in-memory D1Database. */
 export class FakeD1 {
   readonly sqlite = new DatabaseSync(":memory:");
-  /** Throw from the next statement whose SQL matches, as a D1 outage would. */
-  failNext: RegExp | null = null;
+  /** While true, every statement throws, as during a D1 outage. */
+  isDown = false;
 
   prepare(sql: string): FakeStatement {
     return new FakeStatement(this, sql);
@@ -54,10 +54,7 @@ export class FakeD1 {
 
   /** Runs one statement. Public only for FakeStatement. */
   execute(statement: FakeStatement): FakeResult {
-    if (this.failNext?.test(statement.sql)) {
-      this.failNext = null;
-      throw new Error("D1_ERROR: simulated outage");
-    }
+    if (this.isDown) throw new Error("D1_ERROR: simulated outage");
     if (statement.params.length > D1_PARAM_LIMIT) throw new Error("D1_ERROR: too many SQL variables");
     for (const p of statement.params) {
       if (p === undefined) throw new Error("D1_TYPE_ERROR: Type 'undefined' not supported");
@@ -81,11 +78,6 @@ export class FakeD1 {
       this.sqlite.exec("ROLLBACK");
       throw error;
     }
-  }
-
-  /** Reads rows directly, for assertions. */
-  rows<T>(sql: string, ...params: SQLInputValue[]): T[] {
-    return this.sqlite.prepare(sql).all(...params).map((r) => ({ ...r })) as T[];
   }
 }
 

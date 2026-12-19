@@ -3,7 +3,7 @@
 
 /** How long a memory lives: the owner's default, or the `keep` given when saving. */
 import type { Env } from "../env";
-import { ToolError } from "../mcp/tool-error";
+import { MemoryError } from "./memory-error";
 
 /** The longest a memory may be kept, and the range RETENTION_DAYS may take. */
 export const MAX_KEEP_DAYS = 365;
@@ -20,9 +20,9 @@ export function readRetentionDays(env: Env): number {
 /** A `keep` such as `7d`, `2w`, `3m` (30 days each) or `1y` (365 days), in days; refused outside 1 to 365 days. */
 export function parseKeepDays(keep: string): number {
   const match = /^(\d+)\s*([dwmy])$/.exec(keep.trim().toLowerCase());
-  if (!match) throw new ToolError("keep must be a number followed by d, w, m or y, such as 7d, 2w, 3m or 1y.");
+  if (!match) throw new MemoryError("keep must be a number followed by d, w, m or y, such as 7d, 2w, 3m or 1y.");
   const days = Number(match[1]) * DAYS_BY_UNIT[match[2]!]!;
-  if (days < 1) throw new ToolError("keep must be at least 1 day.");
-  if (days > MAX_KEEP_DAYS) throw new ToolError(`keep can be at most 1 year (${MAX_KEEP_DAYS} days).`);
+  if (days < 1) throw new MemoryError("keep must be at least 1 day.");
+  if (days > MAX_KEEP_DAYS) throw new MemoryError(`keep can be at most 1 year (${MAX_KEEP_DAYS} days).`);
   return days;
 }
