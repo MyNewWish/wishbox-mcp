@@ -10,6 +10,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { isEmailAllowed } from "../auth/allowlist";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
+import { instructionsInUse, registerPrompts } from "./instructions";
 import type { McpProps } from "./oauth-server";
 import { registerTools } from "./tools";
 
@@ -24,7 +25,8 @@ export interface ToolContext {
 
 /** Builds the server for one request, with every tool bound to this caller. Tools are registered here. */
 function buildServer(ctx: ToolContext): McpServer {
-  const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} } });
+  const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} }, instructions: instructionsInUse(ctx.env) });
+  registerPrompts(server);
   registerTools(server, ctx);
   return server;
 }
