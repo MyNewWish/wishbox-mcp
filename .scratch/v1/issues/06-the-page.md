@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Setup state: the GitHub callback URL built from the request's origin with a copy button, the link to GitHub's New OAuth App page with what to enter in each box, where to add the secrets in the Cloudflare dashboard, and set/missing for each secret and for `ALLOWED_EMAILS`, never a value
 - [x] Google's callback URL and secrets are listed as optional

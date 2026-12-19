@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A migration adds an FTS5 index over title, text and tags
 - [x] Save writes the index row in the same batch, in code (no database triggers)

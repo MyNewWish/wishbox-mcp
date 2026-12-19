@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `wishbox_delete(id)` deletes the caller's memory and its index row; afterwards it can't be listed, opened or found
 - [x] A missing id and another email's id both answer "Nothing in the wishbox has that id." (ticket 02's wording; texts to the AI never say "memory")

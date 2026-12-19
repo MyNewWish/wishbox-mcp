@@ -4,9 +4,9 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Built-in server instructions: use the tools only on a message starting with `wishbox` plus save, list, search or delete; not for "remember" or the client's own memory; for delete by words, search, show the match and ask before deleting by id
-- [ ] No instruction, tool name or tool description uses the word "memory"
-- [ ] A non-empty `WISHBOX_INSTRUCTIONS` replaces the server instructions a client receives; tool descriptions stay built in
-- [ ] Four MCP prompts named like the tools are listed
+- [x] Built-in server instructions: use the tools only on a message starting with `wishbox` plus save, list, search or delete; not for "remember" or the client's own memory; for delete by words, search, show the match and ask before deleting by id
+- [x] No instruction, tool name or tool description uses the word "memory"
+- [x] A non-empty `WISHBOX_INSTRUCTIONS` replaces the server instructions a client receives; tool descriptions stay built in
+- [x] Four MCP prompts named like the tools are listed
