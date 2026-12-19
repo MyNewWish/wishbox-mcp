@@ -72,7 +72,7 @@ Each suffix means one thing. Don't invent others such as `Info`, `Data` or `DTO`
 - Tool names, tool descriptions and server instructions say "the wishbox", never "memory".
 - A refusal the AI can act on is a tool error with a plain-words message naming the limit, not a protocol error.
 - Every read, search and delete is limited to the caller's email. Another email's id answers exactly like a missing one.
-- Pages are server-rendered HTML with no script. Every string from outside (a client's name, an email) goes through `escapeHtml`.
+- Pages are server-rendered HTML with no script. One exception: the root page's copy buttons use a tiny optional script, allowed by its CSP hash; the text stays selectable without it. Every string from outside (a client's name, an email) goes through `escapeHtml`.
 
 ## 5. Comments and docs
 
