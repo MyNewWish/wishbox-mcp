@@ -11,6 +11,7 @@ import { isEmailAllowed } from "../auth/allowlist";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import type { McpProps } from "./oauth-server";
+import { registerTools } from "./tools";
 
 const SERVER_INFO = { name: "wishbox", title: "wishbox", version: "1.0.0" };
 
@@ -22,8 +23,10 @@ export interface ToolContext {
 }
 
 /** Builds the server for one request, with every tool bound to this caller. Tools are registered here. */
-function buildServer(_ctx: ToolContext): McpServer {
-  return new McpServer(SERVER_INFO, { capabilities: { tools: {} } });
+function buildServer(ctx: ToolContext): McpServer {
+  const server = new McpServer(SERVER_INFO, { capabilities: { tools: {} } });
+  registerTools(server, ctx);
+  return server;
 }
 
 /** The handler workers-oauth-provider calls for /mcp with a valid token. */
