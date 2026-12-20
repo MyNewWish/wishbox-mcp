@@ -58,7 +58,7 @@ ${renderStatus("GOOGLE_CLIENT_SECRET", env.GOOGLE_CLIENT_SECRET)}
 
 function renderConnectGuide(env: Env, origin: string): string {
   const mcpUrl = `${origin}/mcp`;
-  const isBuiltIn = !env.WISHBOX_INSTRUCTIONS.trim();
+  const isBuiltIn = !env.WISHBOX_INSTRUCTIONS?.trim();
   return `<p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
 <h2>Claude Code</h2>
 <p>${renderCopyable("claude-code", `claude mcp add --transport http wishbox ${mcpUrl}`)}</p>
@@ -80,7 +80,7 @@ function renderConnectGuide(env: Env, origin: string): string {
 <h2>Instructions in use</h2>
 <p>${isBuiltIn ? "The built-in instructions:" : "From <code>WISHBOX_INSTRUCTIONS</code>:"}</p>
 <pre>${escapeHtml(instructionsInUse(env))}</pre>
-<p>A client sees changed instructions only after it reconnects.</p>`;
+<p>To replace them, add a variable <code>WISHBOX_INSTRUCTIONS</code> in the Cloudflare dashboard: Workers &amp; Pages, wishbox, Settings, Variables and Secrets. A client sees changed instructions only after it reconnects.</p>`;
 }
 
 /** Text the reader may copy: always selectable, with a button that appears only when the script runs. */

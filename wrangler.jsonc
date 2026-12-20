@@ -19,7 +19,6 @@
   // GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET (and optionally GOOGLE_*) are secrets added in the dashboard after deploying.
   "vars": {
     "ALLOWED_EMAILS": "",
-    "RETENTION_DAYS": "30",
-    "WISHBOX_INSTRUCTIONS": ""
+    "RETENTION_DAYS": "30"
   }
 }

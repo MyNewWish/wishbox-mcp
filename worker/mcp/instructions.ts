@@ -21,7 +21,7 @@ const BUILT_IN_INSTRUCTIONS = [
 
 /** The instructions in use: `WISHBOX_INSTRUCTIONS` when set, else the built-in text. */
 export function instructionsInUse(env: Env): string {
-  return env.WISHBOX_INSTRUCTIONS.trim() || BUILT_IN_INSTRUCTIONS;
+  return env.WISHBOX_INSTRUCTIONS?.trim() || BUILT_IN_INSTRUCTIONS;
 }
 
 /** Each prompt sends the user message `wishbox <command> <argument>`, which the instructions act on. */

@@ -91,7 +91,6 @@ export function createFakeEnv(): FakeEnv {
     OAUTH_KV: new FakeKV() as unknown as KVNamespace & FakeKV,
     ALLOWED_EMAILS: "owner@example.com",
     RETENTION_DAYS: "30",
-    WISHBOX_INSTRUCTIONS: "",
   } as unknown as FakeEnv;
 }
 

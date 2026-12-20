@@ -19,8 +19,8 @@ export interface Env {
   ALLOWED_EMAILS: string;
   /** How many days a memory is kept when saved without `keep`: 1 to 365. */
   RETENTION_DAYS: string;
-  /** Replaces the built-in server instructions when not empty. */
-  WISHBOX_INSTRUCTIONS: string;
+  /** Replaces the built-in server instructions when set and not blank; not on the deploy form, which refuses empty values. */
+  WISHBOX_INSTRUCTIONS?: string;
   /** The GitHub OAuth app. Both must be set before anyone can sign in with GitHub. */
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;

@@ -6,13 +6,14 @@ Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, an
 
 ## 1. Deploy
 
-Click the button and sign in to Cloudflare and GitHub. The form asks for three values:
+Click the button and sign in to Cloudflare and GitHub. The form asks for two values:
 
 - `ALLOWED_EMAILS`: the emails allowed in, comma-separated.
 - `RETENTION_DAYS`: how many days a save is kept, 1 to 365 (default 30).
-- `WISHBOX_INSTRUCTIONS`: leave empty for the built-in instructions.
 
-Cloudflare copies the repository to your GitHub account, creates the database, the key-value store and the daily cleanup, and deploys. You can change the three values later in the Cloudflare dashboard: Workers & Pages, wishbox, Settings, Variables and Secrets.
+Leave the build command empty and the deploy command as it is: wrangler builds wishbox while deploying.
+
+Cloudflare copies the repository to your GitHub account, creates the database, the key-value store and the daily cleanup, and deploys. You can change them later in the Cloudflare dashboard: Workers & Pages, wishbox, Settings, Variables and Secrets.
 
 ## 2. Set up GitHub sign-in
 
@@ -38,6 +39,8 @@ The AI uses wishbox only when your message starts with `wishbox`:
 - `wishbox delete <id or words>` deletes by id, or finds the match and asks first.
 
 Saying "remember this" without `wishbox` leaves it to your AI app.
+
+To change how the AI uses wishbox, add a variable `WISHBOX_INSTRUCTIONS` in the Cloudflare dashboard (Workers & Pages, wishbox, Settings, Variables and Secrets). Its text replaces the built-in instructions, which the Worker's page shows; delete the variable to go back. Clients see the change after they reconnect.
 
 ## Retention
 

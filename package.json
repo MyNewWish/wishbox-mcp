@@ -37,9 +37,6 @@
       },
       "RETENTION_DAYS": {
         "description": "How many days a save is kept when no `keep` is given: 1 to 365, default `30`."
-      },
-      "WISHBOX_INSTRUCTIONS": {
-        "description": "Leave empty to use the built-in instructions. Text here replaces them entirely."
       }
     }
   }
