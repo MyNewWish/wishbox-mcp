@@ -3,7 +3,7 @@
 
 /**
  * The Worker: the MCP server at /mcp with its OAuth sign-in (/authorize, /auth, /oauth), the page at the
- * root (its own sign-in is under /auth too), and the daily job.
+ * root (its own sign-in is under /auth too), the signed-in Notes and Connect pages, and the daily job.
  */
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -13,6 +13,7 @@ import { authRoutes } from "./auth/routes";
 import { ensureMigrated } from "./db/migrate";
 import type { Env } from "./env";
 import type { AppEnv } from "./http/app-env";
+import { connectRoutes } from "./http/connect-page";
 import { renderHomePage } from "./http/home-page";
 import { escapeHtml, renderPage } from "./http/pages";
 import { addSecurityHeaders } from "./http/security-headers";
@@ -22,8 +23,8 @@ import { mcpApiHandler } from "./mcp/mcp-handler";
 import { findOAuthServer } from "./mcp/oauth-server";
 import { deleteExpiredMemories } from "./memories/memory-store";
 
-/** Paths that need a sign-in provider: /mcp, the sign-in routes, the OAuth endpoints and the Notes page. */
-const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth|memories)(\/|$)/;
+/** Paths that need a sign-in provider: /mcp, the sign-in routes, the OAuth endpoints and the signed-in pages. */
+const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth|memories|connect)(\/|$)/;
 
 const app = new Hono<AppEnv>();
 
@@ -41,6 +42,7 @@ app.use(async (c, next) => {
 app.get("/", async (c) => renderHomePage(c.env, new URL(c.req.url).origin, await readSessionEmail(c.env, getCookie(c, SESSION_COOKIE))));
 app.route("/auth", authRoutes);
 app.route("/memories", memoriesRoutes);
+app.route("/connect", connectRoutes);
 app.route("/", authorizeRoutes);
 
 app.notFound(() => renderPage("Not found", "<p>No such page.</p>", 404));

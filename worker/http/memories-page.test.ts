@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The Notes page (/memories), as a signed-in browser sees it: recent notes, search, Older, and adding, editing and deleting notes.
+// The Notes page (/memories), as a signed-in browser sees it: recent notes, search, the date chips, Older, and adding, editing and deleting notes in place.
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
@@ -67,7 +67,7 @@ function post(jar: CookieJar, path: string, fields: Record<string, string>, orig
 
 /** The headings the page lists, in order. */
 function readHeadings(html: string): string[] {
-  return [...html.matchAll(/<summary><strong>(.*?)<\/strong>/g)].map((m) => m[1]!);
+  return [...html.matchAll(/<h2 class="heading">(.*?)<\/h2>/g)].map((m) => m[1]!);
 }
 
 /** GETs this path as the browser. */
@@ -76,22 +76,20 @@ function view(jar: CookieJar, path = "/memories"): Promise<Response> {
 }
 
 describe("reaching the Notes page", () => {
-  it("is linked from the guide, links back, and shows who is signed in with Sign out", async () => {
+  it("is the home after sign-in, linking to Connect, and shows who is signed in with Sign out", async () => {
     const jar = await signIn();
 
-    const guide = await (await view(jar, "/")).text();
     const response = await view(jar);
     const html = await response.text();
 
-    expect(guide).toContain('<a href="/memories">Notes</a>');
     expect(response.status).toBe(200);
     expect(html).toContain("<title>Notes · wishbox</title>");
     expect(html).toContain("<h1>Notes</h1>");
     // Page text says "notes", never "memory"; only addresses keep /memories.
-    expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/memor(y|ies)/i);
-    expect(html).toContain("Signed in as owner@example.com");
+    expect(html.replace(/<style>.*<\/style>/s, "").replace(/<[^>]*>/g, "")).not.toMatch(/memor(y|ies)/i);
+    expect(html).toContain('<span class="email">owner@example.com</span>');
     expect(html).toContain('action="/auth/sign-out"');
-    expect(html).toContain('<a href="/">');
+    expect(html).toContain('<a href="/connect">Connect</a>');
   });
 
   it("sends a signed-out browser to the root page, never caching the answer", async () => {
@@ -140,35 +138,50 @@ describe("the list of notes", () => {
     const html = await (await view(await signIn())).text();
 
     expect(html).toContain("Nothing saved yet");
+    expect(html).toContain("0 notes · each is deleted 30 days after it was last saved");
   });
 
-  it("shows notes saved through MCP by their first line, newest first, opening to the full text", async () => {
-    await saveEach(await connect(), ["\n  Deploy steps\nnpm run deploy", "Second note"]);
+  it("counts the notes and gives the retention with the current RETENTION_DAYS, or the days actually used when out of range", async () => {
+    await saveEach(await connect(), ["One"]);
+    const jar = await signIn();
+
+    env.RETENTION_DAYS = "45";
+    const one = await (await view(jar)).text();
+    env.RETENTION_DAYS = "999";
+    const outOfRange = await (await view(jar)).text();
+
+    expect(one).toContain("1 note · each is deleted 45 days after it was last saved");
+    expect(outOfRange).toContain("each is deleted 30 days after");
+  });
+
+  it("shows notes saved through MCP with their first line as heading and the rest of the text, newest first", async () => {
+    await saveEach(await connect(), ["\n  Deploy steps\nnpm run deploy\n  then wait", "Second note"]);
 
     const html = await (await view(await signIn())).text();
 
     expect(readHeadings(html)).toEqual(["Second note", "Deploy steps"]);
-    expect(html).toContain("<details>");
-    expect(html).toContain("Deploy steps\nnpm run deploy</pre>");
+    expect(html).toContain('<h2 class="heading">Deploy steps</h2>\n<p class="rest">npm run deploy\n  then wait</p>');
+    expect(html).toContain("2 notes ·");
     expect(html).not.toContain("Nothing saved yet");
   });
 
-  it("cuts a long first line to 100 characters", async () => {
+  it("cuts a long first line to 100 characters, showing the remainder with the rest", async () => {
     await saveEach(await connect(), ["界".repeat(150)]);
 
     const html = await (await view(await signIn())).text();
 
     expect(readHeadings(html)).toEqual(["界".repeat(100)]);
+    expect(html).toContain(`<p class="rest">${"界".repeat(50)}</p>`);
   });
 
-  it("shows when each note was last saved as a phrase and the exact UTC time, and no expiry", async () => {
-    await saveEach(await connect(), ["Old note"]);
+  it("shows when each note was last saved as a phrase and the exact UTC time, its id, and no expiry", async () => {
+    const [id] = await saveEach(await connect(), ["Old note"]);
     vi.setSystemTime(NOW + 3 * DAY_MS);
 
     const html = await (await view(await signIn())).text();
 
-    expect(html).toContain("3 days ago");
-    expect(html).toContain('<time datetime="2026-12-19T10:00:00.000Z">2026-12-19 10:00 UTC</time>');
+    expect(html).toContain('Saved 3 days ago · <time datetime="2026-12-19T10:00:00.000Z">2026-12-19 10:00 UTC</time>');
+    expect(html).toContain(`<code class="id">${id}</code>`);
     expect(html).not.toMatch(/expir/i);
   });
 
@@ -203,9 +216,9 @@ describe("Older", () => {
     const third = await (await view(jar, "/memories?offset=40")).text();
 
     expect(readHeadings(first)).toEqual(Array.from({ length: 20 }, (_, i) => `Note ${45 - i}`));
-    expect(first).toContain('<a href="/memories?offset=20">Older</a>');
+    expect(first).toContain('href="/memories?offset=20">Older notes</a>');
     expect(readHeadings(third)).toEqual(["Note 5", "Note 4", "Note 3", "Note 2", "Note 1"]);
-    expect(third).not.toContain(">Older<");
+    expect(third).not.toContain("Older notes");
   });
 
   it("says there are no more notes past the last page, linking back to the first", async () => {
@@ -235,7 +248,7 @@ describe("the search box", () => {
     const html = await (await view(await signIn(), `/memories?${new URLSearchParams({ keywords: "deploy,wrangler  部署" })}`)).text();
 
     expect(readHeadings(html)).toEqual(["Deploy with wrangler", "部署到生产环境", "deploy only"]);
-    expect(html).toMatch(/<form method="get" action="\/memories">.*name="keywords" value="deploy,wrangler  部署"/s);
+    expect(html).toMatch(/<form [^>]*method="get" action="\/memories"[^>]*>.*name="keywords" value="deploy,wrangler  部署"/s);
   });
 
   it("also splits keywords on the Chinese commas ， and 、", async () => {
@@ -265,7 +278,7 @@ describe("the search box", () => {
     const first = await (await view(jar, "/memories?keywords=match")).text();
     const second = await (await view(jar, "/memories?keywords=match&offset=20")).text();
 
-    expect(first).toContain('<a href="/memories?keywords=match&amp;offset=20">Older</a>');
+    expect(first).toContain('href="/memories?keywords=match&amp;offset=20">Older notes</a>');
     expect(readHeadings(second)).toEqual(["match 5", "match 4", "match 3", "match 2", "match 1"]);
     expect(second).toContain('value="match"');
   });
@@ -283,6 +296,19 @@ describe("the search box", () => {
 });
 
 describe("adding a note", () => {
+  it("opens the add form in place from + New note, with Cancel back to the same list", async () => {
+    const jar = await signIn();
+
+    const list = await (await view(jar, "/memories?keywords=deploy")).text();
+    const html = await (await view(jar, "/memories?keywords=deploy&new=1")).text();
+
+    expect(list).toContain('<a class="button primary" href="/memories?keywords=deploy&amp;new=1">+ New note</a>');
+    expect(list).not.toContain('<form method="post" action="/memories">');
+    expect(html).toContain('<form method="post" action="/memories">');
+    expect(html).toContain('<textarea name="text"');
+    expect(html).toContain('<a class="button" href="/memories?keywords=deploy">Cancel</a>');
+  });
+
   it("saves the text, then goes back to the list with the new note first and a notice", async () => {
     await saveEach(await connect(), ["Older note"]);
     const jar = await signIn();
@@ -293,7 +319,7 @@ describe("adding a note", () => {
 
     expect(response.status).toBe(303);
     expect(readHeadings(html)).toEqual(["New note", "Older note"]);
-    expect(html).toContain('<p role="status"><strong>Note saved.</strong></p>');
+    expect(html).toContain('<p class="notice" role="status">Note saved.</p>');
   });
 
   it("keeps the keywords the list was showing", async () => {
@@ -305,7 +331,7 @@ describe("adding a note", () => {
   it("shows only the notices it knows, never text from the address", async () => {
     const html = await (await view(await signIn(), "/memories?notice=%3Cb%3Ehi")).text();
 
-    expect(html).not.toContain('role="status"');
+    expect(html).not.toContain('class="notice');
   });
 
   it("refuses empty or too long text with the reason, keeping what was typed", async () => {
@@ -346,17 +372,32 @@ describe("adding a note", () => {
 });
 
 describe("editing a note", () => {
-  it("opens from the list into a form holding the note's text, with Cancel back to the same list", async () => {
-    const [id] = await saveEach(await connect(), ["\nDeploy steps & <notes>"]);
+  it("opens in place in the list into a form holding the note's text, with Cancel back to the same list", async () => {
+    const [id, otherId] = await saveEach(await connect(), ["\nDeploy steps & <notes>", "Deploy other"]);
     const jar = await signIn();
 
     const list = await (await view(jar, "/memories?keywords=deploy")).text();
-    const html = await (await view(jar, `/memories/${id}/edit?keywords=deploy`)).text();
+    const response = await view(jar, `/memories?keywords=deploy&edit=${id}`);
+    const html = await response.text();
 
-    expect(list).toContain(`<a href="/memories/${id}/edit?keywords=deploy">Edit</a>`);
+    expect(list).toContain(`href="/memories?keywords=deploy&amp;edit=${id}">Edit</a>`);
+    expect(response.status).toBe(200);
     expect(html).toContain(`<form method="post" action="/memories/${id}/edit">`);
     expect(html).toContain(">\n\nDeploy steps &amp; &lt;notes&gt;</textarea>");
-    expect(html).toContain('<a href="/memories?keywords=deploy">Cancel</a>');
+    expect(html).toContain("Saving restarts its 30 days.");
+    expect(html).toContain('<a class="button" href="/memories?keywords=deploy">Cancel</a>');
+    // The other note stays as it was, and the edited one has no heading of its own while open.
+    expect(readHeadings(html)).toEqual(["Deploy other"]);
+    expect(html).toContain(`edit=${otherId}`);
+  });
+
+  it("opens a note that isn't on this page of the list at its top", async () => {
+    const [id] = await saveEach(await connect(), ["Not a match"]);
+
+    const html = await (await view(await signIn(), `/memories?keywords=zebra&edit=${id}`)).text();
+
+    expect(html).toContain(`<form method="post" action="/memories/${id}/edit">`);
+    expect(html).not.toContain("No notes contain any of these keywords.");
   });
 
   it("saves the new text on the same note, restarting its retention, and goes back to the list with a notice", async () => {
@@ -374,8 +415,8 @@ describe("editing a note", () => {
     expect(response.headers.get("location")).toBe("/memories?keywords=text&notice=updated");
     expect(readHeadings(html)).toEqual(["New text"]);
     expect(html).toContain("20 days ago");
-    expect(html).toContain('<p role="status"><strong>Note updated.</strong></p>');
-    expect(html).toContain(`/memories/${id}/edit`);
+    expect(html).toContain('<p class="notice" role="status">Note updated.</p>');
+    expect(html).toContain(`edit=${id}`);
   });
 
   it("is found by its new text through MCP, not its old", async () => {
@@ -407,7 +448,7 @@ describe("editing a note", () => {
     const jar = await signIn();
 
     for (const id of [othersId, expiredId, "m_zzzzzzzz", "nope"]) {
-      const page = await view(jar, `/memories/${id}/edit`);
+      const page = await view(jar, `/memories?edit=${id}`);
       const posted = await post(jar, `/memories/${id}/edit`, { text: "Mine now" });
       expect(page.status).toBe(404);
       expect(await page.text()).toContain("Nothing in the wishbox has that id.");
@@ -422,7 +463,7 @@ describe("editing a note", () => {
     const [id] = await saveEach(client, ["Short-lived"]);
     const jar = await signIn();
 
-    expect((await view(jar, `/memories/${id}/edit`)).status).toBe(200);
+    expect((await view(jar, `/memories?edit=${id}`)).status).toBe(200);
     await client.callTool({ name: "wishbox_delete", arguments: { id } });
     const posted = await post(jar, `/memories/${id}/edit`, { text: "Too late" });
 
@@ -445,18 +486,17 @@ describe("editing a note", () => {
 });
 
 describe("deleting a note", () => {
-  it("asks first on a page naming the note's first line, with Cancel back to the same list", async () => {
+  it("asks first in a red row in place, naming the note's first line, with Cancel back to the same list", async () => {
     const [id] = await saveEach(await connect(), ["\n<Deploy> steps\nmore"]);
     const jar = await signIn();
 
     const list = await (await view(jar, "/memories?keywords=deploy")).text();
-    const html = await (await view(jar, `/memories/${id}/delete?keywords=deploy`)).text();
+    const html = await (await view(jar, `/memories?keywords=deploy&delete=${id}`)).text();
 
-    expect(list).toContain(`<a href="/memories/${id}/delete?keywords=deploy">Delete</a>`);
-    expect(html).toContain("&lt;Deploy&gt; steps");
-    expect(html).toContain("This can't be undone.");
+    expect(list).toContain(`href="/memories?keywords=deploy&amp;delete=${id}">Delete</a>`);
+    expect(html).toContain('<div class="confirm" role="alert"><p>Delete “&lt;Deploy&gt; steps”? This can\'t be undone.</p>');
     expect(html).toContain(`<form method="post" action="/memories/${id}/delete">`);
-    expect(html).toContain('<a href="/memories?keywords=deploy">Cancel</a>');
+    expect(html).toContain('<a class="button" href="/memories?keywords=deploy">Cancel</a>');
     expect(readHeadings(await (await view(jar)).text())).toEqual(["&lt;Deploy&gt; steps"]);
   });
 
@@ -470,7 +510,7 @@ describe("deleting a note", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/memories?keywords=s&notice=deleted");
     expect(readHeadings(html)).toEqual(["Stays"]);
-    expect(html).toContain('<p role="status"><strong>Note deleted.</strong></p>');
+    expect(html).toContain('<p class="notice" role="status">Note deleted.</p>');
     expect(await searchTexts(await connect(), ["Gone"])).toEqual([]);
   });
 
@@ -479,7 +519,7 @@ describe("deleting a note", () => {
     const jar = await signIn();
 
     for (const id of [othersId, "m_zzzzzzzz", "nope"]) {
-      const page = await view(jar, `/memories/${id}/delete`);
+      const page = await view(jar, `/memories?delete=${id}`);
       const posted = await post(jar, `/memories/${id}/delete`, {});
       expect(page.status).toBe(404);
       expect(await page.text()).toContain("Nothing in the wishbox has that id.");
@@ -499,5 +539,58 @@ describe("deleting a note", () => {
     expect(crossSite.status).toBe(403);
     expect(signedOut.status).toBe(403);
     expect(readHeadings(await (await view(jar)).text())).toEqual(["Keep me"]);
+  });
+});
+
+describe("the date chips", () => {
+  /** Saves one note this many days before NOW, so the chips have something to tell apart. */
+  async function saveDaysAgo(client: Client, entries: [string, number][]): Promise<void> {
+    for (const [text, days] of entries) {
+      vi.setSystemTime(NOW - days * DAY_MS);
+      await saveEach(client, [text]);
+    }
+    vi.setSystemTime(NOW);
+  }
+
+  it("filters by when each note was last saved: today (UTC), the past 7 days, the past 30 days, or any time", async () => {
+    env.RETENTION_DAYS = "365";
+    await saveDaysAgo(await connect(), [["Forty days", 40], ["Ten days", 10], ["Three days", 3], ["Yesterday", 0.5], ["This morning", 0.25]]);
+    const jar = await signIn();
+    const headings = async (saved: string) => readHeadings(await (await view(jar, `/memories?saved=${saved}`)).text());
+
+    expect(await headings("today")).toEqual(["This morning"]);
+    expect(await headings("7d")).toEqual(["This morning", "Yesterday", "Three days"]);
+    expect(await headings("30d")).toEqual(["This morning", "Yesterday", "Three days", "Ten days"]);
+    expect(await headings("any")).toHaveLength(5);
+    expect(await headings("<b>")).toHaveLength(5);
+  });
+
+  it("are links keeping the keywords, the chosen one marked, and the search form, Older and the forms keep the choice", async () => {
+    await saveEach(await connect(), Array.from({ length: 25 }, (_, i) => `match ${i + 1}`));
+    const jar = await signIn();
+
+    const html = await (await view(jar, "/memories?keywords=match&saved=7d")).text();
+
+    expect(html).toContain('<a class="chip" href="/memories?keywords=match">Any time</a>');
+    expect(html).toContain('<a class="chip" href="/memories?keywords=match&amp;saved=today">Today</a>');
+    expect(html).toContain('<a class="chip" href="/memories?keywords=match&amp;saved=7d" aria-current="true">Past 7 days</a>');
+    expect(html).toContain('<a class="chip" href="/memories?keywords=match&amp;saved=30d">Past 30 days</a>');
+    expect(html).toMatch(/<form [^>]*method="get"[^>]*>.*<input type="hidden" name="saved" value="7d">/s);
+    expect(html).toContain('href="/memories?keywords=match&amp;saved=7d&amp;offset=20">Older notes</a>');
+    expect(html).toContain('href="/memories?keywords=match&amp;saved=7d&amp;new=1">+ New note</a>');
+  });
+
+  it("go back to the list with the same choice after a change", async () => {
+    const response = await post(await signIn(), "/memories", { text: "dated", saved: "30d", keywords: "x" });
+
+    expect(response.headers.get("location")).toBe("/memories?keywords=x&saved=30d&notice=added");
+  });
+
+  it("leave the MCP tools unchanged", async () => {
+    env.RETENTION_DAYS = "365";
+    const client = await connect();
+    await saveDaysAgo(client, [["Old match", 40], ["New match", 0]]);
+
+    expect(await searchTexts(client, ["match"])).toEqual(["New match", "Old match"]);
   });
 });
