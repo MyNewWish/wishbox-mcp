@@ -49,7 +49,9 @@ A note is deleted `RETENTION_DAYS` days after it was last saved or updated, so u
 
 ## Updating
 
-Your copy redeploys whenever you push to it. To take a new wishbox version, use **Sync fork** on your repository's GitHub page; if your copy isn't a fork, pull this repository's `main` into it and push. New database changes apply on the first request.
+Your copy redeploys whenever you push to it. To take a new wishbox version, use **Sync fork** on your repository's GitHub page; if your copy isn't a fork, pull this repository's `release` branch into it and push. New database changes apply on the first request.
+
+This repository's `release` branch holds the released version; `main` may be ahead of it. If you deploy by importing a fork into Cloudflare (Workers & Pages, Create, Import a repository) instead of the button, set the Worker's production branch to `release` (Settings, Build, Branch control), so it deploys only releases. Maintainers release with the `/release` command in Claude Code (`.claude/commands/release.md`): it checks `main` and fast-forwards `release` to it.
 
 ## Local development
 
