@@ -5,48 +5,35 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MemoryError } from "../memories/memory-error";
-import {
-  deleteMemory,
-  listMemories,
-  MAX_TAG_COUNT,
-  MAX_TAG_LENGTH,
-  MAX_TEXT_BYTES,
-  MAX_TITLE_LENGTH,
-  parseMemoryId,
-  readMemory,
-  saveMemory,
-  searchMemories,
-} from "../memories/memory-store";
-import { MAX_KEEP_DAYS } from "../memories/retention";
+import { deleteMemory, MAX_KEYWORD_COUNT, MAX_TEXT_BYTES, parseMemoryId, saveMemory, searchMemories, updateMemory } from "../memories/memory-store";
 import type { ToolContext } from "./mcp-handler";
 
-const DEFAULT_LIST_LIMIT = 20;
-const MAX_LIST_LIMIT = 100;
+const DEFAULT_RECENT_LIMIT = 5;
 const DEFAULT_SEARCH_LIMIT = 10;
 const MAX_SEARCH_LIMIT = 50;
 
-const saveInputSchema = z.object({
-  text: z.string().describe(`What to keep, at most ${MAX_TEXT_BYTES / 1024} KB.`),
-  title: z.string().optional().describe(`A short title, at most ${MAX_TITLE_LENGTH} characters. Defaults to the text's first line.`),
-  tags: z.array(z.string()).optional().describe(`Up to ${MAX_TAG_COUNT} tags, each at most ${MAX_TAG_LENGTH} characters, no commas.`),
-  keep: z.string().optional().describe(`How long to keep it: <n>d, <n>w, <n>m (30 days) or <n>y (365 days), at most 1 year (${MAX_KEEP_DAYS} days). Defaults to the owner's setting.`),
+const textSchema = z.string().describe(`The note's text, at most ${MAX_TEXT_BYTES / 1024} KB; its first line is its heading.`);
+const idSchema = z.string().describe("The note's id, as the user gave it.");
+
+// Strict, so a field v1 took (title, tags, keep) is refused instead of silently dropped.
+const saveInputSchema = z.strictObject({ text: textSchema });
+
+const searchInputSchema = z.strictObject({
+  keywords: z
+    .array(z.string())
+    .optional()
+    .describe(`Up to ${MAX_KEYWORD_COUNT} keywords; a note matches when its text contains any of them. Leave out for the newest notes.`),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(`How many to return: ${DEFAULT_RECENT_LIMIT} by default without keywords, ${DEFAULT_SEARCH_LIMIT} with them, at most ${MAX_SEARCH_LIMIT}.`),
 });
 
-const listInputSchema = z.object({
-  limit: z.number().int().positive().optional().describe(`How many to return: ${DEFAULT_LIST_LIMIT} by default, at most ${MAX_LIST_LIMIT}.`),
-  tag: z.string().optional().describe("Only entries with this tag."),
-  cursor: z.string().optional().describe("The cursor from the previous answer, for the next page."),
-  id: z.string().optional().describe("Open this one entry in full, with its text."),
-});
+const updateInputSchema = z.strictObject({ id: idSchema, text: textSchema.describe(`The note's new text, at most ${MAX_TEXT_BYTES / 1024} KB.`) });
 
-const searchInputSchema = z.object({
-  words: z.string().describe("The words to find, as the user gave them. Every word must match the start of a word in the title, text or tags."),
-  limit: z.number().int().positive().optional().describe(`How many to return: ${DEFAULT_SEARCH_LIMIT} by default, at most ${MAX_SEARCH_LIMIT}.`),
-});
-
-const deleteInputSchema = z.object({
-  id: z.string().describe("The id of the entry to delete, as wishbox_save, wishbox_list or wishbox_search answered it."),
-});
+const deleteInputSchema = z.strictObject({ id: idSchema });
 
 /** Runs a tool and answers with its JSON result, or with a tool error for a refusal the AI can act on. */
 async function answer(run: () => Promise<unknown>) {
@@ -64,45 +51,42 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     "wishbox_save",
     {
       title: "Save to the wishbox",
-      description:
-        "Saves a note to the wishbox, shared by all of the user's AI sessions. Answers its id, title, saved time and expiry time (UTC ISO 8601).",
+      description: "Only for `wishbox save <text>`: saves the text as a new note in the wishbox and answers its id and savedAt.",
       inputSchema: saveInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    (input) => answer(() => saveMemory(ctx.env, ctx.email, input)),
-  );
-  server.registerTool(
-    "wishbox_list",
-    {
-      title: "List the wishbox",
-      description:
-        "Lists the user's wishbox entries newest first: id, title, tags, saved and expiry times (UTC ISO 8601), without their text, and a cursor when there are more. With id, answers that one entry with its text.",
-      inputSchema: listInputSchema,
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    (input) =>
-      answer(() =>
-        input.id === undefined
-          ? listMemories(ctx.env, ctx.email, { limit: Math.min(input.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT), tag: input.tag, cursor: input.cursor })
-          : readMemory(ctx.env, ctx.email, parseMemoryId(input.id)),
-      ),
+    (input) => answer(() => saveMemory(ctx.env, ctx.email, input.text)),
   );
   server.registerTool(
     "wishbox_search",
     {
       title: "Search the wishbox",
       description:
-        "Finds the user's wishbox entries containing every word given, each matching the start of a word in the title, text or tags. Answers them newest first with id, title, tags, text, saved and expiry times (UTC ISO 8601).",
+        "Only for `wishbox recent [n]` (no keywords, n as limit) and `wishbox search <what>` (expand the request into related keywords: synonyms, other spellings, English and Chinese): answers the wishbox notes containing any keyword, best match first, else the newest; each result: id, savedAt (last saved or updated, UTC), text.",
       inputSchema: searchInputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    (input) => answer(() => searchMemories(ctx.env, ctx.email, input.words, Math.min(input.limit ?? DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT))),
+    (input) => {
+      const hasKeywords = input.keywords?.some((keyword) => keyword.trim()) ?? false;
+      const limit = Math.min(input.limit ?? (hasKeywords ? DEFAULT_SEARCH_LIMIT : DEFAULT_RECENT_LIMIT), MAX_SEARCH_LIMIT);
+      return answer(() => searchMemories(ctx.env, ctx.email, { keywords: input.keywords, limit }));
+    },
+  );
+  server.registerTool(
+    "wishbox_update",
+    {
+      title: "Update in the wishbox",
+      description: "Only for `wishbox update <id> <text>`: replaces that wishbox note's text, keeping its id and starting its retention again, and answers its id and savedAt.",
+      inputSchema: updateInputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => answer(() => updateMemory(ctx.env, ctx.email, parseMemoryId(input.id), input.text)),
   );
   server.registerTool(
     "wishbox_delete",
     {
       title: "Delete from the wishbox",
-      description: "Permanently deletes one of the user's wishbox entries by its id. There is no undo.",
+      description: "Only for `wishbox delete <id>`: permanently deletes that wishbox note; there is no undo.",
       inputSchema: deleteInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },

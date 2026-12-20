@@ -9,7 +9,7 @@ Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, an
 Click the button and sign in to Cloudflare and GitHub. The form asks for two values:
 
 - `ALLOWED_EMAILS`: the emails allowed in, comma-separated.
-- `RETENTION_DAYS`: how many days a save is kept, 1 to 365 (default 30).
+- `RETENTION_DAYS`: how many days a note is kept after it was last saved or updated, 1 to 365 (default 30).
 
 Leave the build command empty and the deploy command as it is: wrangler builds wishbox while deploying.
 
@@ -33,10 +33,11 @@ The first time, a browser opens: approve the client and sign in with an allowed 
 
 The AI uses wishbox only when your message starts with `wishbox`:
 
-- `wishbox save <text>` saves the text.
-- `wishbox list` lists what's saved, newest first.
-- `wishbox search <words>` finds what contains every word.
-- `wishbox delete <id or words>` deletes by id, or finds the match and asks first.
+- `wishbox save <text>` saves the text as a note.
+- `wishbox recent [n]` shows the newest notes, 5 unless a number is given (at most 50).
+- `wishbox search <what>` makes the AI expand your request into related keywords (synonyms, other spellings, English and Chinese) and finds notes containing any of them, best match first.
+- `wishbox update <id> <text>` replaces that note's text, keeping its id.
+- `wishbox delete <id>` deletes that note for good.
 
 Saying "remember this" without `wishbox` leaves it to your AI app.
 
@@ -44,7 +45,7 @@ To change how the AI uses wishbox, add a variable `WISHBOX_INSTRUCTIONS` in the 
 
 ## Retention
 
-A save is kept for `RETENTION_DAYS` days, unless you ask for another time such as `keep 2w`, `keep 6m` or `keep 1y`: at least 1 day, at most a year. Expired saves are deleted every day at 03:00 UTC.
+A note is deleted `RETENTION_DAYS` days after it was last saved or updated, so updating a note keeps it longer. Changing `RETENTION_DAYS` affects only notes saved or updated afterwards. Expired notes are deleted every day at 03:00 UTC.
 
 ## Updating
 

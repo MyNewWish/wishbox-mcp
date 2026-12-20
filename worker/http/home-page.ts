@@ -11,7 +11,7 @@ import { SIGN_IN_PROVIDER_CONFIGS } from "../auth/sign-in-providers";
 import type { Env } from "../env";
 import { buildCallbackUrl } from "../mcp/authorize-routes";
 import { instructionsInUse } from "../mcp/instructions";
-import { MAX_KEEP_DAYS, readRetentionDays } from "../memories/retention";
+import { readRetentionDays } from "../memories/retention";
 import { escapeHtml, renderPage } from "./pages";
 import { SECURITY_HEADERS } from "./security-headers";
 
@@ -82,14 +82,15 @@ function renderConnectGuide(env: Env, origin: string, email: string): string {
 <h2>Trigger words</h2>
 <p>The AI uses wishbox only when your message starts with <code>wishbox</code>:</p>
 <ul>
-<li><code>wishbox save &lt;text&gt;</code> saves the text.</li>
-<li><code>wishbox list</code> lists what's saved, newest first.</li>
-<li><code>wishbox search &lt;words&gt;</code> finds what contains every word.</li>
-<li><code>wishbox delete &lt;id or words&gt;</code> deletes by id, or finds the match and asks first.</li>
+<li><code>wishbox save &lt;text&gt;</code> saves the text as a note.</li>
+<li><code>wishbox recent [n]</code> shows the newest notes, 5 unless a number is given (at most 50).</li>
+<li><code>wishbox search &lt;what&gt;</code> finds notes containing any of the related keywords the AI comes up with, best match first.</li>
+<li><code>wishbox update &lt;id&gt; &lt;text&gt;</code> replaces that note's text, keeping its id.</li>
+<li><code>wishbox delete &lt;id&gt;</code> deletes that note for good.</li>
 </ul>
 <p>Saying "remember this" without <code>wishbox</code> leaves it to your AI app.</p>
 <h2>How long things are kept</h2>
-<p>A save is kept for ${readRetentionDays(env)} days, unless you ask for another time such as <code>keep 2w</code>, <code>keep 6m</code> or <code>keep 1y</code>: at least 1 day and at most ${MAX_KEEP_DAYS} days. Expired saves are deleted every day.</p>
+<p>A note is deleted ${readRetentionDays(env)} days after it was last saved or updated (<code>RETENTION_DAYS</code>). Expired notes are deleted every day.</p>
 <h2>Instructions in use</h2>
 <p>${isBuiltIn ? "The built-in instructions:" : "From <code>WISHBOX_INSTRUCTIONS</code>:"}</p>
 <pre>${escapeHtml(instructionsInUse(env))}</pre>

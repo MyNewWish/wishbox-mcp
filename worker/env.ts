@@ -17,7 +17,7 @@ export interface Env {
 
   /** Comma-separated emails that may use wishbox, compared lowercase. Read on every call. */
   ALLOWED_EMAILS: string;
-  /** How many days a memory is kept when saved without `keep`: 1 to 365. */
+  /** How many days a memory is kept after it was last saved or updated: 1 to 365. */
   RETENTION_DAYS: string;
   /** Replaces the built-in server instructions when set and not blank; not on the deploy form, which refuses empty values. */
   WISHBOX_INSTRUCTIONS?: string;

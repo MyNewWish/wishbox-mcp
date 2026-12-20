@@ -114,15 +114,17 @@ describe("the connect guide, signed in", () => {
     expect(html).toContain("claude mcp add");
   });
 
-  it("shows the trigger words and the retention rule with the current RETENTION_DAYS", async () => {
+  it("shows the five commands and the retention rule with the current RETENTION_DAYS", async () => {
     const env = Object.assign(withGitHubSignIn(createFakeEnv()), { RETENTION_DAYS: "45" });
 
     const html = await viewSignedIn(env);
 
-    expect(html).toContain("<code>wishbox save &lt;text&gt;</code>");
-    expect(html).toContain("<code>wishbox search &lt;words&gt;</code>");
-    expect(html).toContain("kept for 45 days");
-    expect(html).toContain("at most 365 days");
+    for (const command of ["wishbox save &lt;text&gt;", "wishbox recent [n]", "wishbox search &lt;what&gt;", "wishbox update &lt;id&gt; &lt;text&gt;", "wishbox delete &lt;id&gt;"]) {
+      expect(html).toContain(`<code>${command}</code>`);
+    }
+    expect(html).not.toContain("wishbox list");
+    expect(html).toContain("deleted 45 days after it was last saved or updated");
+    expect(html).not.toContain("<code>keep");
   });
 
   it("shows the days actually used when RETENTION_DAYS is out of range", async () => {
@@ -130,13 +132,13 @@ describe("the connect guide, signed in", () => {
 
     const html = await viewSignedIn(env);
 
-    expect(html).toContain("kept for 30 days");
+    expect(html).toContain("deleted 30 days after");
   });
 
   it("shows the built-in instructions and that clients see changes after reconnecting", async () => {
     const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
 
-    expect(html).toContain("Use these tools only when the user&#39;s message starts with `wishbox`");
+    expect(html).toContain("Call wishbox tools only when the user&#39;s message starts with `wishbox`");
     expect(html).toContain("only after it reconnects");
   });
 
@@ -158,7 +160,7 @@ describe("the page signed out, once sign-in is set up", () => {
     expect(response.status).toBe(200);
     expect(html).toContain("Sign in with GitHub");
     expect(html).not.toContain("Sign in with Google");
-    for (const detail of ["/mcp", "claude mcp add", "Add custom connector", "kept for", "Instructions in use", "wishbox save", "GITHUB_CLIENT"]) expect(html).not.toContain(detail);
+    for (const detail of ["/mcp", "claude mcp add", "Add custom connector", "last saved or updated", "Instructions in use", "wishbox save", "GITHUB_CLIENT"]) expect(html).not.toContain(detail);
   });
 
   it("offers Google alone, or both, as set up", async () => {

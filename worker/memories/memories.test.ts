@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Saving and listing memories through the MCP tools, as a signed-in client does.
+// Saving, searching, updating and deleting memories through the MCP tools, as a signed-in client does.
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../env";
@@ -9,6 +9,8 @@ import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import worker from "../index";
 import { connectClient, connectMcp, withGitHubSignIn, withGoogleSignIn } from "../testing/sign-in";
+import memoriesSql from "../../migrations/0001_memories.sql";
+import searchSql from "../../migrations/0002_search.sql";
 
 const NOW = Date.parse("2026-12-19T10:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -42,335 +44,286 @@ async function call<T = Record<string, unknown>>(client: Client, name: string, a
   return { isError: result.isError === true, value: (result.isError ? null : JSON.parse(text)) as T, text };
 }
 
-/** Saves each in turn, a minute apart, so they list in the reverse order; their ids in saving order. */
-async function saveEach(client: Client, items: { text: string; title?: string; tags?: string[]; keep?: string }[]): Promise<string[]> {
+/** Saves each text in turn, a minute apart, so they come back newest first in the reverse order; their ids in saving order. */
+async function saveEach(client: Client, texts: string[]): Promise<string[]> {
   const ids: string[] = [];
-  for (const item of items) {
-    ids.push((await call<{ id: string }>(client, "wishbox_save", item)).value.id);
+  for (const text of texts) {
+    ids.push((await call<{ id: string }>(client, "wishbox_save", { text })).value.id);
     vi.setSystemTime(Date.now() + 60_000);
   }
   return ids;
 }
 
+/** The texts the wishbox_search call answers, in order. */
+async function searchTexts(client: Client, args: Record<string, unknown> = {}): Promise<string[]> {
+  return (await call<{ items: { text: string }[] }>(client, "wishbox_search", args)).value.items.map((m) => m.text);
+}
+
 describe("wishbox_save", () => {
-  it("returns the new id, the title, and the saved and expiry times in UTC ISO 8601", async () => {
+  it("answers only the new id and the saved time in UTC ISO 8601", async () => {
     const client = await connect();
 
     const { isError, value } = await call(client, "wishbox_save", { text: "Deploy with npm run deploy\nmore detail" });
 
     expect(isError).toBe(false);
-    expect(value).toEqual({
-      id: expect.stringMatching(/^m_[a-z0-9]{8}$/),
-      title: "Deploy with npm run deploy",
-      savedAt: "2026-12-19T10:00:00.000Z",
-      expiresAt: "2027-01-18T10:00:00.000Z",
-    });
-  });
-
-  it("uses the title given, and cuts a long first line to 100 characters", async () => {
-    const client = await connect();
-
-    const titled = await call(client, "wishbox_save", { text: "body", title: "My title" });
-    const long = await call(client, "wishbox_save", { text: `${"é".repeat(120)}\nsecond line` });
-
-    expect(titled.value.title).toBe("My title");
-    expect(long.value.title).toBe("é".repeat(100));
+    expect(value).toEqual({ id: expect.stringMatching(/^m_[a-z0-9]{8}$/), savedAt: "2026-12-19T10:00:00.000Z" });
   });
 
   it.each([
-    [{ text: "x".repeat(10 * 1024 + 1) }, "10 KB"],
-    [{ text: "é".repeat(5 * 1024 + 1) }, "10 KB"],
-    [{ text: "  \n " }, "empty"],
-    [{ text: "a", title: "t".repeat(101) }, "100 characters"],
-    [{ text: "a", tags: Array.from({ length: 11 }, (_, i) => `t${i}`) }, "10 tags"],
-    [{ text: "a", tags: ["x".repeat(31)] }, "30 characters"],
-    [{ text: "a", tags: ["one,two"] }, "comma"],
-    [{ text: "a", keep: "13m" }, "1 year (365 days)"],
-    [{ text: "a", keep: "2y" }, "1 year (365 days)"],
-    [{ text: "a", keep: "366d" }, "1 year (365 days)"],
-    [{ text: "a", keep: "0d" }, "at least 1 day"],
-    [{ text: "a", keep: "soon" }, "d, w, m or y"],
-  ])("refuses %j, naming the limit", async (args, limit) => {
+    ["10 KB and 1 byte", { text: "x".repeat(10 * 1024 + 1) }, "10 KB"],
+    ["10 KB and 2 bytes of é", { text: "é".repeat(5 * 1024 + 1) }, "10 KB"],
+    ["blank text", { text: "  \n " }, "empty"],
+  ])("refuses %s, naming the limit", async (_label, args, limit) => {
     const client = await connect();
 
     const { isError, text } = await call(client, "wishbox_save", args);
 
     expect(isError).toBe(true);
     expect(text).toContain(limit);
-    expect((await call(client, "wishbox_list")).value.items).toEqual([]);
+    expect(await searchTexts(client)).toEqual([]);
   });
 
-  it("accepts exactly 10 KB of text, 10 tags of 30 characters and a keep of 365 days", async () => {
+  it.each([{ title: "t" }, { tags: ["a"] }, { keep: "1y" }])("refuses the removed field %j", async (extra) => {
     const client = await connect();
 
-    const { isError } = await call(client, "wishbox_save", { text: "x".repeat(10 * 1024), tags: Array.from({ length: 10 }, (_, i) => `${i}`.padEnd(30, "x")), keep: "365d" });
+    const { isError } = await call(client, "wishbox_save", { text: "a", ...extra });
+
+    expect(isError).toBe(true);
+    expect(await searchTexts(client)).toEqual([]);
+  });
+
+  it("accepts exactly 10 KB of text", async () => {
+    const client = await connect();
+
+    const { isError } = await call(client, "wishbox_save", { text: "x".repeat(10 * 1024) });
 
     expect(isError).toBe(false);
   });
 
-  it.each([
-    ["7d", 7],
-    ["2w", 14],
-    ["3m", 90],
-    ["1y", 365],
-  ])("keeps it %s", async (keep, days) => {
-    const client = await connect();
-
-    const { value } = await call(client, "wishbox_save", { text: "a", keep });
-
-    expect(value.expiresAt).toBe(new Date(NOW + days * DAY_MS).toISOString());
-  });
-
-  it("keeps it RETENTION_DAYS days without a keep, read on every call", async () => {
+  it("keeps it RETENTION_DAYS days after saving, and not a moment longer", async () => {
     const client = await connect();
     env.RETENTION_DAYS = "7";
+    await saveEach(client, ["kept a week"]);
 
-    const { value } = await call(client, "wishbox_save", { text: "a" });
+    vi.setSystemTime(NOW + 7 * DAY_MS - 1);
+    const before = await searchTexts(await connect());
+    vi.setSystemTime(NOW + 7 * DAY_MS);
+    const after = await searchTexts(await connect());
 
-    expect(value.expiresAt).toBe("2026-12-26T10:00:00.000Z");
+    expect(before).toEqual(["kept a week"]);
+    expect(after).toEqual([]);
   });
 
   it("falls back to 30 days when RETENTION_DAYS isn't a whole number from 1 to 365", async () => {
     const client = await connect();
     env.RETENTION_DAYS = "400";
+    await saveEach(client, ["a"]);
 
-    const { value } = await call(client, "wishbox_save", { text: "a" });
+    vi.setSystemTime(NOW + 30 * DAY_MS - 1);
+    const before = await searchTexts(await connect());
+    vi.setSystemTime(NOW + 30 * DAY_MS);
+    const after = await searchTexts(await connect());
 
-    expect(value.expiresAt).toBe("2027-01-18T10:00:00.000Z");
+    expect(before).toEqual(["a"]);
+    expect(after).toEqual([]);
+  });
+
+  it("sets the expiry when saving, so a later RETENTION_DAYS change leaves saved notes alone", async () => {
+    const client = await connect();
+    env.RETENTION_DAYS = "2";
+    await saveEach(client, ["two days"]);
+    env.RETENTION_DAYS = "30";
+
+    vi.setSystemTime(NOW + 2 * DAY_MS);
+
+    expect(await searchTexts(await connect())).toEqual([]);
   });
 });
 
-describe("wishbox_list", () => {
-  /** Saves one memory a minute apart, so their order is known. */
-  it("lists id, title, tags, saved and expiry times, newest first, without the text", async () => {
+describe("wishbox_search without keywords (wishbox recent)", () => {
+  it("answers the 5 newest, each exactly id, savedAt and text", async () => {
     const client = await connect();
-    const [first, second] = await saveEach(client, [{ text: "first\nbody", tags: ["Deploy", " Ops "] }, { text: "second" }]);
+    const ids = await saveEach(client, ["n0", "n1", "n2", "n3", "n4", "n5\nbody"]);
 
-    const { value } = await call(client, "wishbox_list");
+    const { value } = await call<{ items: unknown[] }>(client, "wishbox_search");
 
-    expect(value).toEqual({
-      items: [
-        { id: second, title: "second", tags: [], savedAt: "2026-12-19T10:01:00.000Z", expiresAt: "2027-01-18T10:01:00.000Z" },
-        { id: first, title: "first", tags: ["deploy", "ops"], savedAt: "2026-12-19T10:00:00.000Z", expiresAt: "2027-01-18T10:00:00.000Z" },
-      ],
-      cursor: null,
-    });
+    expect(value.items).toHaveLength(5);
+    expect(value.items[0]).toEqual({ id: ids[5], savedAt: "2026-12-19T10:05:00.000Z", text: "n5\nbody" });
+    expect(await searchTexts(client)).toEqual(["n5\nbody", "n4", "n3", "n2", "n1"]);
   });
 
-  it("lists 20 by default and pages on with the cursor", async () => {
+  it("answers as many as asked, lowering a limit above 50 to 50", async () => {
     const client = await connect();
-    const ids = await saveEach(client, Array.from({ length: 25 }, (_, i) => ({ text: `note ${i}` })));
-    const newestFirst = ids.toReversed();
+    await saveEach(client, Array.from({ length: 55 }, (_, i) => `note ${i}`));
 
-    const first = await call<{ items: { id: string }[]; cursor: string | null }>(client, "wishbox_list");
-    const second = await call<{ items: { id: string }[]; cursor: string | null }>(client, "wishbox_list", { cursor: first.value.cursor });
-
-    expect(first.value.items.map((m) => m.id)).toEqual(newestFirst.slice(0, 20));
-    expect(first.value.cursor).toEqual(expect.any(String));
-    expect(second.value.items.map((m) => m.id)).toEqual(newestFirst.slice(20));
-    expect(second.value.cursor).toBeNull();
+    expect(await searchTexts(client, { limit: 7 })).toEqual(Array.from({ length: 7 }, (_, i) => `note ${54 - i}`));
+    expect(await searchTexts(client, { limit: 500 })).toHaveLength(50);
   });
 
-  it("pages through memories saved in the same millisecond without skipping or repeating", async () => {
+  it("treats only blank keywords as none", async () => {
     const client = await connect();
-    for (let i = 0; i < 5; i++) await call(client, "wishbox_save", { text: `same ${i}` });
+    await saveEach(client, ["a", "b"]);
 
-    const seen: string[] = [];
-    let cursor: string | null | undefined;
-    do {
-      const { value } = await call<{ items: { id: string }[]; cursor: string | null }>(client, "wishbox_list", { limit: 2, ...(cursor ? { cursor } : {}) });
-      seen.push(...value.items.map((m) => m.id));
-      cursor = value.cursor;
-    } while (cursor);
+    expect(await searchTexts(client, { keywords: [" ", ""] })).toEqual(["b", "a"]);
+  });
+});
 
-    expect(seen).toHaveLength(5);
-    expect(new Set(seen).size).toBe(5);
+describe("wishbox_search with keywords", () => {
+  it("finds notes containing any keyword, ranked by keywords matched, then newest", async () => {
+    const client = await connect();
+    await saveEach(client, ["deploy on friday", "unrelated", "friday lunch", "deploy notes", "rollback, deploy and friday"]);
+
+    const texts = await searchTexts(client, { keywords: ["deploy", "friday", "rollback"] });
+
+    expect(texts).toEqual(["rollback, deploy and friday", "deploy on friday", "deploy notes", "friday lunch"]);
   });
 
-  it("lowers a limit above 100 to 100", async () => {
+  it("counts a keyword given twice, in any ASCII case, once", async () => {
     const client = await connect();
-    await saveEach(client, Array.from({ length: 101 }, (_, i) => ({ text: `note ${i}` })));
+    await saveEach(client, ["cat and dog", "cat cat"]);
 
-    const { isError, value } = await call<{ items: unknown[]; cursor: string | null }>(client, "wishbox_list", { limit: 500 });
-
-    expect(isError).toBe(false);
-    expect(value.items).toHaveLength(100);
-    expect(value.cursor).toEqual(expect.any(String));
+    expect(await searchTexts(client, { keywords: ["cat", "CAT", " Cat ", "dog"] })).toEqual(["cat and dog", "cat cat"]);
   });
 
-  it("refuses a cursor it didn't give", async () => {
+  it("ignores ASCII case and word boundaries", async () => {
+    const client = await connect();
+    await saveEach(client, ["We REDEPLOYED it", "other"]);
+
+    expect(await searchTexts(client, { keywords: ["deploy"] })).toEqual(["We REDEPLOYED it"]);
+  });
+
+  it("finds a Chinese word inside a Chinese sentence", async () => {
+    const client = await connect();
+    await saveEach(client, ["我们明天部署新版本", "今天吃饭"]);
+
+    expect(await searchTexts(client, { keywords: ["部署"] })).toEqual(["我们明天部署新版本"]);
+  });
+
+  it.each(["%", "_", "'", '"', "\\", "50%_off"])("matches %j literally", async (keyword) => {
+    const client = await connect();
+    await saveEach(client, ["plain words", "50%_off, it's \"quoted\" with a back\\slash"]);
+
+    expect(await searchTexts(client, { keywords: [keyword] })).toEqual(["50%_off, it's \"quoted\" with a back\\slash"]);
+  });
+
+  it("returns 10 by default and lowers a limit above 50 to 50", async () => {
+    const client = await connect();
+    await saveEach(client, Array.from({ length: 55 }, (_, i) => `note ${i}`));
+
+    expect(await searchTexts(client, { keywords: ["note"] })).toEqual(Array.from({ length: 10 }, (_, i) => `note ${54 - i}`));
+    expect(await searchTexts(client, { keywords: ["note"], limit: 500 })).toHaveLength(50);
+  });
+
+  it("refuses more than 20 keywords", async () => {
     const client = await connect();
 
-    const { isError, text } = await call(client, "wishbox_list", { cursor: "1' OR 1=1" });
+    const { isError, text } = await call(client, "wishbox_search", { keywords: Array.from({ length: 21 }, (_, i) => `k${i}`) });
 
     expect(isError).toBe(true);
-    expect(text).toContain("cursor");
+    expect(text).toContain("20 keywords");
   });
 
-  it("filters by tag, compared lowercase", async () => {
+  it("never finds a note past its expiry", async () => {
     const client = await connect();
-    const [deploy] = await saveEach(client, [{ text: "a", tags: ["deploy"] }, { text: "b", tags: ["deployment"] }, { text: "c" }]);
+    env.RETENTION_DAYS = "1";
+    await saveEach(client, ["shared word, short"]);
+    env.RETENTION_DAYS = "30";
+    await saveEach(client, ["shared word, long"]);
 
-    const { value } = await call<{ items: { id: string }[] }>(client, "wishbox_list", { tag: "Deploy" });
-
-    expect(value.items.map((m) => m.id)).toEqual([deploy]);
-  });
-
-  it("opens one memory in full by its id", async () => {
-    const client = await connect();
-    const [id] = await saveEach(client, [{ text: "title line\nthe body", tags: ["ops"] }]);
-
-    const { value } = await call(client, "wishbox_list", { id });
-
-    expect(value).toEqual({ id, title: "title line", text: "title line\nthe body", tags: ["ops"], savedAt: "2026-12-19T10:00:00.000Z", expiresAt: "2027-01-18T10:00:00.000Z" });
-  });
-
-  it("answers a missing id with a tool error", async () => {
-    const client = await connect();
-
-    const { isError, text } = await call(client, "wishbox_list", { id: "m_00000000" });
-
-    expect(isError).toBe(true);
-    expect(text).toBe("Nothing in the wishbox has that id.");
-  });
-
-  it("never returns a memory past its expiry", async () => {
-    const client = await connect();
-    const [id] = await saveEach(client, [{ text: "short", keep: "1d" }, { text: "long" }]);
-
-    vi.setSystemTime(NOW + DAY_MS);
+    vi.setSystemTime(NOW + DAY_MS + 60_000);
     // Signed in again: the first client's token has also run out by now.
     const later = await connect();
-    const listed = await call<{ items: { title: string }[] }>(later, "wishbox_list");
-    const opened = await call(later, "wishbox_list", { id });
 
-    expect(listed.value.items.map((m) => m.title)).toEqual(["long"]);
-    expect(opened.text).toBe("Nothing in the wishbox has that id.");
+    expect(await searchTexts(later, { keywords: ["shared"] })).toEqual(["shared word, long"]);
+    expect(await searchTexts(later)).toEqual(["shared word, long"]);
   });
 });
 
-describe("wishbox_search", () => {
-  it("finds a memory by a word in its text, with its full text and times", async () => {
-    const client = await connect();
-    const [id] = await saveEach(client, [{ text: "Deploy notes\nRun the migrations first", tags: ["ops"] }, { text: "unrelated" }]);
-
-    const { isError, value } = await call<{ items: unknown[] }>(client, "wishbox_search", { words: "migrations" });
-
-    expect(isError).toBe(false);
-    expect(value.items).toEqual([
-      {
-        id,
-        title: "Deploy notes",
-        tags: ["ops"],
-        text: "Deploy notes\nRun the migrations first",
-        savedAt: "2026-12-19T10:00:00.000Z",
-        expiresAt: "2027-01-18T10:00:00.000Z",
-      },
-    ]);
-  });
-
-  it("needs every word, each matching the start of a word in the title, text or tags", async () => {
-    const client = await connect();
-    await saveEach(client, [
-      { text: "We deployed on Friday", title: "Release" },
-      { text: "Friday lunch" },
-      { text: "Nothing here", title: "Deployment checklist" },
-      { text: "Rollback steps", tags: ["deploys"] },
-      { text: "redeploy is not a word start" },
-    ]);
-
-    const both = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "DEPLOY friday" });
-    const one = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "deploy" });
-
-    expect(both.value.items.map((m) => m.text)).toEqual(["We deployed on Friday"]);
-    expect(one.value.items.map((m) => m.text)).toEqual(["Rollback steps", "Nothing here", "We deployed on Friday"]);
-  });
-
-  it.each(['"a"', "NEAR(a b)", "title:x", "a OR b", "-x", "deploy*", "^start", "(a", "a'"])("treats search syntax in %j as plain words", async (words) => {
-    const client = await connect();
-    await saveEach(client, [{ text: "title x a b deploy start" }]);
-
-    const { isError, value } = await call<{ items: unknown[] }>(client, "wishbox_search", { words });
-
-    expect(isError).toBe(false);
-    expect(Array.isArray(value.items)).toBe(true);
-  });
-
-  it("finds an OR in the words only as the word itself", async () => {
-    const client = await connect();
-    await saveEach(client, [{ text: "cats" }, { text: "dogs" }, { text: "cats or dogs" }]);
-
-    const { value } = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "cats OR dogs" });
-
-    expect(value.items.map((m) => m.text)).toEqual(["cats or dogs"]);
-  });
-
-  it.each(["  ", "-", '- " ( \' ?'])("refuses %j, which has nothing to search for", async (words) => {
-    const client = await connect();
-
-    const { isError, text } = await call(client, "wishbox_search", { words });
-
-    expect(isError).toBe(true);
-    expect(text).toBe("Give at least one word to search for.");
-  });
-
-  it("skips words without a letter or digit", async () => {
-    const client = await connect();
-    await saveEach(client, [{ text: "deploy notes" }, { text: "other" }]);
-
-    const { isError, value } = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "deploy - ." });
-
-    expect(isError).toBe(false);
-    expect(value.items.map((m) => m.text)).toEqual(["deploy notes"]);
-  });
-
-  it("returns 10 by default, newest first, and lowers a limit above 50 to 50", async () => {
-    const client = await connect();
-    await saveEach(client, Array.from({ length: 55 }, (_, i) => ({ text: `note ${i}` })));
-
-    const byDefault = await call<{ items: { text: string }[] }>(client, "wishbox_search", { words: "note" });
-    const lowered = await call<{ items: unknown[] }>(client, "wishbox_search", { words: "note", limit: 500 });
-
-    expect(byDefault.value.items.map((m) => m.text)).toEqual(Array.from({ length: 10 }, (_, i) => `note ${54 - i}`));
-    expect(lowered.value.items).toHaveLength(50);
-  });
-
-  it("never finds a memory past its expiry", async () => {
-    const client = await connect();
-    await saveEach(client, [{ text: "shared word, short", keep: "1d" }, { text: "shared word, long" }]);
-
+describe("wishbox_update", () => {
+  it("replaces the text, keeps the id and moves savedAt to now", async () => {
+    const [id, other] = await saveEach(await connect(), ["old words", "newer note"]);
     vi.setSystemTime(NOW + DAY_MS);
-    const later = await connect();
-    const { value } = await call<{ items: { text: string }[] }>(later, "wishbox_search", { words: "shared" });
+    const client = await connect();
 
-    expect(value.items.map((m) => m.text)).toEqual(["shared word, long"]);
+    const updated = await call(client, "wishbox_update", { id, text: "new words" });
+
+    expect(updated).toMatchObject({ isError: false, value: { id, savedAt: "2026-12-20T10:00:00.000Z" } });
+    expect((await call<{ items: unknown[] }>(client, "wishbox_search")).value.items).toEqual([
+      { id, savedAt: "2026-12-20T10:00:00.000Z", text: "new words" },
+      { id: other, savedAt: "2026-12-19T10:01:00.000Z", text: "newer note" },
+    ]);
+    expect(await searchTexts(client, { keywords: ["old"] })).toEqual([]);
+    expect(await searchTexts(client, { keywords: ["new words"] })).toEqual(["new words"]);
+  });
+
+  it("starts retention again, so an updated note outlives its first expiry", async () => {
+    const [id] = await saveEach(await connect(), ["kept going"]);
+    vi.setSystemTime(NOW + 20 * DAY_MS);
+    await call(await connect(), "wishbox_update", { id, text: "kept going, still" });
+
+    vi.setSystemTime(NOW + 49 * DAY_MS);
+    const before = await searchTexts(await connect());
+    vi.setSystemTime(NOW + 50 * DAY_MS);
+    const after = await searchTexts(await connect());
+
+    expect(before).toEqual(["kept going, still"]);
+    expect(after).toEqual([]);
+  });
+
+  it.each([
+    ["10 KB and 1 byte", "x".repeat(10 * 1024 + 1), "10 KB"],
+    ["blank text", " \n ", "empty"],
+  ])("refuses %s, leaving the note as it was", async (_label, text, limit) => {
+    const client = await connect();
+    const [id] = await saveEach(client, ["as it was"]);
+
+    const refused = await call(client, "wishbox_update", { id, text });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain(limit);
+    expect(await searchTexts(client)).toEqual(["as it was"]);
+  });
+
+  it("answers a missing, an expired and another email's id alike, changing nothing", async () => {
+    const owner = await connect("owner@example.com");
+    const other = await connect("other@example.com");
+    env.RETENTION_DAYS = "1";
+    const { value: expired } = await call<{ id: string }>(other, "wishbox_save", { text: "short-lived" });
+    env.RETENTION_DAYS = "30";
+    const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "private words" });
+    vi.setSystemTime(NOW + DAY_MS);
+    const later = await connect("other@example.com");
+
+    const answers = await Promise.all(["m_00000000", "not an id", expired.id, mine.id].map((id) => call(later, "wishbox_update", { id, text: "taken over" })));
+
+    for (const refused of answers) expect(refused).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
+    expect(await searchTexts(await connect("owner@example.com"))).toEqual(["private words"]);
+    expect(await searchTexts(later)).toEqual([]);
   });
 });
 
 describe("wishbox_delete", () => {
-  it("deletes the memory: afterwards it can't be listed, opened or found", async () => {
+  it("deletes the note: afterwards it can't be found or updated", async () => {
     const client = await connect();
-    const [gone, kept] = await saveEach(client, [{ text: "deploy notes, old" }, { text: "deploy notes, new" }]);
+    const [gone, kept] = await saveEach(client, ["deploy notes, old", "deploy notes, new"]);
 
     const deleted = await call(client, "wishbox_delete", { id: gone });
-    const listed = await call<{ items: { id: string }[] }>(client, "wishbox_list");
-    const opened = await call(client, "wishbox_list", { id: gone });
-    const found = await call<{ items: { id: string }[] }>(client, "wishbox_search", { words: "deploy" });
+    const found = await call<{ items: { id: string }[] }>(client, "wishbox_search", { keywords: ["deploy"] });
+    const updated = await call(client, "wishbox_update", { id: gone, text: "back" });
 
     expect(deleted).toMatchObject({ isError: false, value: { id: gone, deleted: true } });
-    expect(listed.value.items.map((m) => m.id)).toEqual([kept]);
-    expect(opened.text).toBe("Nothing in the wishbox has that id.");
     expect(found.value.items.map((m) => m.id)).toEqual([kept]);
+    expect(updated.text).toBe("Nothing in the wishbox has that id.");
   });
 
-  it("answers a missing id and another email's id alike, and leaves the other's memory as it was", async () => {
+  it("answers a missing id and another email's id alike, and leaves the other's note as it was", async () => {
     const owner = await connect("owner@example.com");
     const other = await connect("other@example.com");
     const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "private words" });
 
     const missing = await call(other, "wishbox_delete", { id: "m_00000000" });
     const foreign = await call(other, "wishbox_delete", { id: mine.id });
-    const found = await call<{ items: { id: string }[] }>(owner, "wishbox_search", { words: "private" });
+    const found = await call<{ items: { id: string }[] }>(owner, "wishbox_search", { keywords: ["private"] });
 
     expect(missing).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
     expect(foreign).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
@@ -378,71 +331,109 @@ describe("wishbox_delete", () => {
   });
 });
 
-describe("the daily job", () => {
-  /** Runs the scheduled handler as Cloudflare's 03:00 UTC cron does; what it logged. */
-  async function runDailyJob(): Promise<string[]> {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const cron = { cron: "0 3 * * *", scheduledTime: Date.now(), noRetry: () => {} } as unknown as ScheduledController;
-    await worker.scheduled(cron, env);
-    const lines = log.mock.calls.map((args) => args.join(" "));
-    log.mockRestore();
-    return lines;
-  }
+/** Runs the scheduled handler as Cloudflare's 03:00 UTC cron does; what it logged. */
+async function runDailyJob(): Promise<string[]> {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const cron = { cron: "0 3 * * *", scheduledTime: Date.now(), noRetry: () => {} } as unknown as ScheduledController;
+  await worker.scheduled(cron, env);
+  const lines = log.mock.calls.map((args) => args.join(" "));
+  log.mockRestore();
+  return lines;
+}
 
-  it("deletes every expired memory, in batches, logs how many, and leaves the rest", async () => {
+describe("the daily job", () => {
+  it("deletes every expired note, in batches, logs how many, and leaves the rest", async () => {
     const client = await connect();
-    await saveEach(client, [...Array.from({ length: 120 }, (_, i) => ({ text: `old note ${i}`, keep: "1d" })), { text: "old note kept", keep: "2d" }]);
+    env.RETENTION_DAYS = "1";
+    await saveEach(client, Array.from({ length: 120 }, (_, i) => `old note ${i}`));
+    env.RETENTION_DAYS = "2";
+    await saveEach(client, ["old note kept"]);
 
     vi.setSystemTime(NOW + DAY_MS + 3 * 60 * 60 * 1000);
     const first = await runDailyJob();
     const second = await runDailyJob();
     const later = await connect();
-    const listed = await call<{ items: { title: string }[] }>(later, "wishbox_list");
-    const found = await call<{ items: { title: string }[] }>(later, "wishbox_search", { words: "old note" });
 
     expect(first).toEqual(["daily job: deleted 120 expired memories"]);
     expect(second).toEqual(["daily job: deleted 0 expired memories"]);
-    expect(listed.value.items.map((m) => m.title)).toEqual(["old note kept"]);
-    expect(found.value.items.map((m) => m.title)).toEqual(["old note kept"]);
+    expect(await searchTexts(later, { limit: 50 })).toEqual(["old note kept"]);
   });
 });
 
-describe("whose memories", () => {
-  it("never lists or opens another email's memories; their id answers like a missing one", async () => {
-    const owner = await connect("owner@example.com");
-    const other = await connect("other@example.com");
-    const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "same words", tags: ["shared"] });
-    await call(other, "wishbox_save", { text: "same words", tags: ["shared"] });
-
-    const listed = await call<{ items: { id: string }[] }>(other, "wishbox_list", { tag: "shared" });
-    const opened = await call(other, "wishbox_list", { id: mine.id });
-
-    expect(listed.value.items).toHaveLength(1);
-    expect(listed.value.items[0]!.id).not.toBe(mine.id);
-    expect(opened).toMatchObject({ isError: true, text: "Nothing in the wishbox has that id." });
-  });
-
-  it("never finds another email's memories with the same words", async () => {
+describe("whose notes", () => {
+  it("never finds another email's notes with the same words, recent or searched", async () => {
     const owner = await connect("owner@example.com");
     const other = await connect("other@example.com");
     const { value: mine } = await call<{ id: string }>(owner, "wishbox_save", { text: "same words" });
     const { value: theirs } = await call<{ id: string }>(other, "wishbox_save", { text: "same words" });
 
-    const found = await call<{ items: { id: string }[] }>(other, "wishbox_search", { words: "same words" });
+    const found = await call<{ items: { id: string }[] }>(other, "wishbox_search", { keywords: ["same"] });
+    const recent = await call<{ items: { id: string }[] }>(other, "wishbox_search");
 
     expect(found.value.items.map((m) => m.id)).toEqual([theirs.id]);
+    expect(recent.value.items.map((m) => m.id)).toEqual([theirs.id]);
     expect(mine.id).not.toBe(theirs.id);
   });
 
-  it("shows the same memories to one email signed in with GitHub and with Google, whatever its case", async () => {
+  it("shows the same notes to one email signed in with GitHub and with Google, whatever its case", async () => {
     withGoogleSignIn(env);
     const viaGitHub = await connect("owner@example.com", "github");
     const viaGoogle = await connect("Owner@Example.COM", "google");
 
     const { value: saved } = await call<{ id: string }>(viaGitHub, "wishbox_save", { text: "from GitHub" });
-    const listed = await call<{ items: { id: string }[] }>(viaGoogle, "wishbox_list");
+    const recent = await call<{ items: { id: string }[] }>(viaGoogle, "wishbox_search");
 
-    expect(listed.value.items.map((m) => m.id)).toEqual([saved.id]);
+    expect(recent.value.items.map((m) => m.id)).toEqual([saved.id]);
   });
 });
 
+describe("upgrading a v1 database", () => {
+  /** An env whose database is as a v1 deploy left it: migrations 1 and 2 applied, holding these v1 rows. */
+  function createV1Env(rows: { id: string; email: string; title: string; text: string; tags: string[]; savedAt: number; expiresAt: number }[]): FakeEnv {
+    const v1Env = withGitHubSignIn(createFakeEnv());
+    const db = v1Env.DB.sqlite;
+    db.exec(memoriesSql);
+    const insert = db.prepare("INSERT INTO memories (id, email, title, text, tags, saved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const row of rows) insert.run(row.id, row.email, row.title, row.text, JSON.stringify(row.tags), row.savedAt, row.expiresAt);
+    // Migration 2 indexes the rows already there, as it did on a real upgrade from its first version.
+    db.exec(searchSql);
+    db.exec("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)");
+    db.exec("INSERT INTO d1_migrations (name) VALUES ('0001_memories.sql'), ('0002_search.sql')");
+    return v1Env;
+  }
+
+  it("keeps every note's id, text, saved time and expiry, and finds them by search", async () => {
+    env = createV1Env([
+      { id: "m_aaaaaaaa", email: "owner@example.com", title: "Deploy", text: "Run the migrations first", tags: ["ops"], savedAt: NOW - DAY_MS, expiresAt: NOW + DAY_MS },
+      { id: "m_bbbbbbbb", email: "owner@example.com", title: "Kept a year", text: "部署 checklist", tags: [], savedAt: NOW - 2 * DAY_MS, expiresAt: NOW + 300 * DAY_MS },
+      { id: "m_cccccccc", email: "other@example.com", title: "Theirs", text: "Run elsewhere", tags: [], savedAt: NOW, expiresAt: NOW + DAY_MS },
+    ]);
+    const client = await connect();
+
+    const recent = await call<{ items: unknown[] }>(client, "wishbox_search");
+    const found = await searchTexts(client, { keywords: ["MIGRATIONS", "部署"] });
+    vi.setSystemTime(NOW + DAY_MS);
+    const afterFirstExpiry = await searchTexts(await connect());
+
+    expect(recent.value.items).toEqual([
+      { id: "m_aaaaaaaa", savedAt: "2026-12-18T10:00:00.000Z", text: "Run the migrations first" },
+      { id: "m_bbbbbbbb", savedAt: "2026-12-17T10:00:00.000Z", text: "部署 checklist" },
+    ]);
+    expect(found).toEqual(["Run the migrations first", "部署 checklist"]);
+    expect(afterFirstExpiry).toEqual(["部署 checklist"]);
+  });
+
+  it("updates and deletes a v1 note by its id", async () => {
+    env = createV1Env([{ id: "m_aaaaaaaa", email: "owner@example.com", title: "t", text: "old", tags: ["x"], savedAt: NOW - DAY_MS, expiresAt: NOW + DAY_MS }]);
+    const client = await connect();
+
+    const updated = await call(client, "wishbox_update", { id: "m_aaaaaaaa", text: "new" });
+    const recent = await searchTexts(client);
+    const deleted = await call(client, "wishbox_delete", { id: "m_aaaaaaaa" });
+
+    expect(updated).toMatchObject({ isError: false, value: { id: "m_aaaaaaaa", savedAt: "2026-12-19T10:00:00.000Z" } });
+    expect(recent).toEqual(["new"]);
+    expect(deleted.isError).toBe(false);
+    expect(await searchTexts(client)).toEqual([]);
+  });
+});

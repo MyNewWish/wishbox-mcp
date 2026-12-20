@@ -3,6 +3,7 @@
 
 import memoriesSql from "../../migrations/0001_memories.sql";
 import searchSql from "../../migrations/0002_search.sql";
+import plainNotesSql from "../../migrations/0003_plain_notes.sql";
 
 /**
  * A versioned schema change, bundled into the Worker and applied on the first request after a deploy. Files use
@@ -19,4 +20,5 @@ export interface Migration {
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: "memories", sql: memoriesSql },
   { version: 2, name: "search", sql: searchSql },
+  { version: 3, name: "plain_notes", sql: plainNotesSql },
 ];
