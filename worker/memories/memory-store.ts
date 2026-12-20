@@ -108,6 +108,13 @@ export async function saveMemory(env: Env, email: string, text: string): Promise
   return { id, savedAt: toIso(savedAt) };
 }
 
+/** One of this email's unexpired memories; refused like a missing id otherwise. */
+export async function readMemory(env: Env, email: string, id: MemoryId): Promise<Memory> {
+  const row = await env.DB.prepare(`SELECT id, text, saved_at FROM memories WHERE ${VISIBLE_TO_CALLER} AND id = ?3`).bind(email, Date.now(), id).first<MemoryRow>();
+  if (!row) throw new MemoryError(NOT_FOUND_MESSAGE);
+  return toMemory(row);
+}
+
 /** Replaces the text of one of this email's unexpired memories and starts its retention again; refused like a missing id otherwise. */
 export async function updateMemory(env: Env, email: string, id: MemoryId, text: string): Promise<SaveDetail> {
   checkText(text);

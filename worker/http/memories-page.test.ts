@@ -328,3 +328,88 @@ describe("adding a note", () => {
     expect(await searchTexts(await connect(), ["page"])).toEqual(["Added on the page"]);
   });
 });
+
+describe("editing a note", () => {
+  it("opens from the list into a form holding the note's text, with Cancel back to the same list", async () => {
+    const [id] = await saveEach(await connect(), ["\nDeploy steps & <notes>"]);
+    const jar = await signIn();
+
+    const list = await (await view(jar, "/memories?keywords=deploy")).text();
+    const html = await (await view(jar, `/memories/${id}/edit?keywords=deploy`)).text();
+
+    expect(list).toContain(`<a href="/memories/${id}/edit?keywords=deploy">Edit</a>`);
+    expect(html).toContain(`<form method="post" action="/memories/${id}/edit">`);
+    expect(html).toContain(">\n\nDeploy steps &amp; &lt;notes&gt;</textarea>");
+    expect(html).toContain('<a href="/memories?keywords=deploy">Cancel</a>');
+  });
+
+  it("saves the new text on the same note, restarting its retention, and goes back to the list with a notice", async () => {
+    const client = await connect();
+    const [id] = await saveEach(client, ["Old text"]);
+    vi.setSystemTime(NOW + 20 * DAY_MS);
+    const jar = await signIn();
+
+    const response = await post(jar, `/memories/${id}/edit`, { text: "New text", keywords: "text", offset: "0" });
+    vi.setSystemTime(NOW + 40 * DAY_MS);
+    // Past the note's first expiry; the page session lasts a week, so sign in again.
+    const html = await (await view(await signIn(), response.headers.get("location")!)).text();
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/memories?keywords=text&notice=updated");
+    expect(readHeadings(html)).toEqual(["New text"]);
+    expect(html).toContain("20 days ago");
+    expect(html).toContain('<p role="status"><strong>Note updated.</strong></p>');
+    expect(html).toContain(`/memories/${id}/edit`);
+  });
+
+  it("is found by its new text through MCP, not its old", async () => {
+    const [id] = await saveEach(await connect(), ["Old wording"]);
+    await post(await signIn(), `/memories/${id}/edit`, { text: "New phrasing" });
+
+    const client = await connect();
+    expect(await searchTexts(client, ["phrasing"])).toEqual(["New phrasing"]);
+    expect(await searchTexts(client, ["wording"])).toEqual([]);
+  });
+
+  it("refuses empty or too long text with the reason, keeping what was typed", async () => {
+    const [id] = await saveEach(await connect(), ["Keep me"]);
+    const jar = await signIn();
+
+    const response = await post(jar, `/memories/${id}/edit`, { text: "  " });
+    const long = await post(jar, `/memories/${id}/edit`, { text: "y".repeat(10 * 1024 + 1) });
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("The text is empty.");
+    expect(await long.text()).toContain(`${"y".repeat(10 * 1024 + 1)}</textarea>`);
+    expect(readHeadings(await (await view(jar)).text())).toEqual(["Keep me"]);
+  });
+
+  it("answers another email's, a missing, an expired and a malformed id alike", async () => {
+    const [expiredId] = await saveEach(await connect(), ["Old note"]);
+    vi.setSystemTime(NOW + 31 * DAY_MS);
+    const [othersId] = await saveEach(await connect("other@example.com"), ["Other's note"]);
+    const jar = await signIn();
+
+    for (const id of [othersId, expiredId, "m_zzzzzzzz", "nope"]) {
+      const page = await view(jar, `/memories/${id}/edit`);
+      const posted = await post(jar, `/memories/${id}/edit`, { text: "Mine now" });
+      expect(page.status).toBe(404);
+      expect(await page.text()).toContain("Nothing in the wishbox has that id.");
+      expect(posted.status).toBe(404);
+      expect(await posted.text()).toContain("Nothing in the wishbox has that id.");
+    }
+    expect(await searchTexts(await connect("other@example.com"), ["note"])).toEqual(["Other's note"]);
+  });
+
+  it("refuses a post from another site or signed out, changing nothing", async () => {
+    const [id] = await saveEach(await connect(), ["Keep me"]);
+    const jar = await signIn();
+
+    const crossSite = await post(jar, `/memories/${id}/edit`, { text: "Sneaky" }, "https://evil.example");
+    const signedOut = await post(new CookieJar(), `/memories/${id}/edit`, { text: "Sneaky" });
+
+    expect(crossSite.status).toBe(403);
+    expect(signedOut.status).toBe(403);
+    expect(readHeadings(await (await view(jar)).text())).toEqual(["Keep me"]);
+  });
+});

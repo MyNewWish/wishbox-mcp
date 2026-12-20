@@ -10,7 +10,7 @@ import { getCookie } from "hono/cookie";
 import { readSessionEmail, SESSION_COOKIE } from "../auth/page-session";
 import type { Env } from "../env";
 import { MemoryError } from "../memories/memory-error";
-import { saveMemory, searchMemories, type Memory } from "../memories/memory-store";
+import { parseMemoryId, readMemory, saveMemory, searchMemories, updateMemory, type Memory, type MemoryId } from "../memories/memory-store";
 import type { AppEnv } from "./app-env";
 import { escapeHtml, renderPage } from "./pages";
 import { requireSameOrigin } from "./same-origin";
@@ -41,7 +41,7 @@ const PAGE_COUNT = 20;
 const HEADING_LENGTH = 100;
 
 /** The notices a redirect may ask the list to show, by the code in its address, so the address can't put its own text on the page. */
-const NOTICES = { added: "Note saved." } as const;
+const NOTICES = { added: "Note saved.", updated: "Note updated." } as const;
 type NoticeCode = keyof typeof NOTICES;
 
 memoriesRoutes.get("/", (c) => {
@@ -64,6 +64,47 @@ memoriesRoutes.post("/", requireSameOrigin(), async (c) => {
   return c.redirect(buildListUrl(view, "added"), 303);
 });
 
+memoriesRoutes.get("/:id/edit", async (c) => {
+  const view = readView(c.req.query());
+  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
+  if (memory instanceof Response) return memory;
+  return renderEditPage(c.get("email"), memory.id, memory.text, view);
+});
+
+memoriesRoutes.post("/:id/edit", requireSameOrigin(), async (c) => {
+  const form = await c.req.parseBody();
+  const text = String(form.text ?? "");
+  const view = readView(form);
+  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
+  if (memory instanceof Response) return memory;
+  try {
+    await updateMemory(c.env, c.get("email"), memory.id, text);
+  } catch (error) {
+    if (!(error instanceof MemoryError)) throw error;
+    return renderEditPage(c.get("email"), memory.id, text, view, { notice: error.message, status: 400 });
+  }
+  return c.redirect(buildListUrl(view, "updated"), 303);
+});
+
+/** The signed-in email's unexpired note with the id in this path, or the page saying the wishbox has none. */
+async function readMemoryOrPage(env: Env, email: string, idText: string, view: ListView): Promise<Memory | Response> {
+  try {
+    return await readMemory(env, email, parseMemoryId(idText));
+  } catch (error) {
+    if (!(error instanceof MemoryError)) throw error;
+    return renderMemoriesPage(email, `<p><a href="${escapeHtml(buildListUrl(view))}">Back to the list</a></p>`, { notice: error.message, status: 404 });
+  }
+}
+
+/** The form editing a note's text, with Cancel back to the list as it was. */
+function renderEditPage(email: string, id: MemoryId, text: string, view: ListView, options: PageOptions = {}): Response {
+  return renderMemoriesPage(
+    email,
+    `<form method="post" action="/memories/${id}/edit">${renderViewInputs(view)}<p>${renderTextArea(text)}</p><p><button>Save changes</button> <a href="${escapeHtml(buildListUrl(view))}">Cancel</a></p></form>`,
+    options,
+  );
+}
+
 /** Which part of the list a browser is looking at, kept in its address: the keywords as typed and how many notes to skip. */
 export interface ListView {
   keywordsText: string;
@@ -78,11 +119,16 @@ function readView(values: Record<string, unknown>): ListView {
 
 /** The address of this part of the list, leaving out what is empty, with the notice to show there if any. */
 export function buildListUrl(view: ListView, notice?: NoticeCode): string {
+  return `/memories${buildViewQuery(view, notice)}`;
+}
+
+/** The query keeping this view, for the list and for the pages a note's links open from it. */
+function buildViewQuery(view: ListView, notice?: NoticeCode): string {
   const query = new URLSearchParams();
   if (view.keywordsText) query.set("keywords", view.keywordsText);
   if (view.offset) query.set("offset", String(view.offset));
   if (notice) query.set("notice", notice);
-  return query.size ? `/memories?${query}` : "/memories";
+  return query.size ? `?${query}` : "";
 }
 
 /** Hidden inputs carrying the view through a form post, so the answer goes back to the same list. */
@@ -110,7 +156,7 @@ export async function renderMemoryList(env: Env, email: string, view: ListView, 
     return renderMemoriesPage(email, searchForm, { notice: error.message, status: 400 });
   }
   const empty = keywords.length ? "<p>No notes contain any of these keywords.</p>" : "<p>Nothing saved yet.</p>";
-  const list = items.length ? items.slice(0, PAGE_COUNT).map((memory) => renderMemory(memory, Date.now())).join("\n") : empty;
+  const list = items.length ? items.slice(0, PAGE_COUNT).map((memory) => renderMemory(memory, view, Date.now())).join("\n") : empty;
   // One more than a page was read, to know whether there is an Older page.
   const older = items.length > PAGE_COUNT ? `\n<p><a href="${escapeHtml(buildListUrl({ ...view, offset: view.offset + PAGE_COUNT }))}">Older</a></p>` : "";
   return renderMemoriesPage(email, `${searchForm}\n${list}${older}`, options);
@@ -127,11 +173,13 @@ export interface ListOptions extends PageOptions {
   addText?: string;
 }
 
-/** One note: its heading and when it was last saved, opening to its full text. Edit and delete go after the text. */
-function renderMemory(memory: Memory, now: number): string {
+/** One note: its heading and when it was last saved, opening to its full text and its Edit link, which keeps the view. */
+function renderMemory(memory: Memory, view: ListView, now: number): string {
+  const viewQuery = escapeHtml(buildViewQuery(view));
   const savedAt = Date.parse(memory.savedAt);
   return `<details><summary><strong>${escapeHtml(readHeading(memory.text))}</strong> · ${describeAge(now - savedAt)} (<time datetime="${memory.savedAt}">${memory.savedAt.slice(0, 16).replace("T", " ")} UTC</time>)</summary>
 <pre style="white-space:pre-wrap">${escapeHtml(memory.text)}</pre>
+<p><a href="/memories/${memory.id}/edit${viewQuery}">Edit</a></p>
 </details>`;
 }
 
