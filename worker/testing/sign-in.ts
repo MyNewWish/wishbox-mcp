@@ -146,6 +146,25 @@ export async function returnFromProvider(env: Env, jar: CookieJar, toProvider: R
   return callback;
 }
 
+/** What signing in to the root page answered. */
+export interface PageSignInResult {
+  /** The redirect to the provider. */
+  toProvider: Response;
+  /** The provider's callback: a redirect to the root page, or a refusal page. */
+  callback: Response;
+  jar: CookieJar;
+}
+
+/** Signs a browser in to the root page: its sign-in button, then back from the provider. */
+export async function signInToPage(env: Env, network: FakeNetwork, input: Pick<ConnectInput, "provider" | "email" | "isVerified" | "jar">): Promise<PageSignInResult> {
+  const jar = input.jar ?? new CookieJar();
+  answerProvider(network, input);
+  const toProvider = await send(env, `/auth/${input.provider}/sign-in`, { method: "POST", headers: { origin: ORIGIN, cookie: jar.header() } });
+  jar.keep(toProvider);
+  const callback = await returnFromProvider(env, jar, toProvider);
+  return { toProvider, callback, jar };
+}
+
 /** Connects a client all the way: approve, sign in, get tokens. */
 export async function connectClient(env: Env, network: FakeNetwork, input: ConnectInput): Promise<ConnectResult> {
   const jar = input.jar ?? new CookieJar();

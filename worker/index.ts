@@ -2,11 +2,13 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Worker: the MCP server at /mcp with its OAuth sign-in (/authorize, /auth, /oauth), the public page
- * at the root, and the daily job.
+ * The Worker: the MCP server at /mcp with its OAuth sign-in (/authorize, /auth, /oauth), the page at the
+ * root (its own sign-in is under /auth too), and the daily job.
  */
 import { Hono } from "hono";
+import { getCookie } from "hono/cookie";
 import { listSignInProviders } from "./auth/allowlist";
+import { readSessionEmail, SESSION_COOKIE } from "./auth/page-session";
 import { authRoutes } from "./auth/routes";
 import { ensureMigrated } from "./db/migrate";
 import type { Env } from "./env";
@@ -35,7 +37,7 @@ app.use(async (c, next) => {
   await next();
 });
 
-app.get("/", (c) => renderHomePage(c.env, new URL(c.req.url).origin));
+app.get("/", async (c) => renderHomePage(c.env, new URL(c.req.url).origin, await readSessionEmail(c.env, getCookie(c, SESSION_COOKIE))));
 app.route("/auth", authRoutes);
 app.route("/", authorizeRoutes);
 

@@ -21,7 +21,7 @@ Open your Worker's URL (`https://wishbox.<your-subdomain>.workers.dev`). Until s
 
 ## 3. Connect your clients
 
-Reload the page: it now shows the MCP URL and how to connect each client. For Claude Code:
+Reload the page: it now asks you to sign in with GitHub (or Google). Once you sign in with an email on `ALLOWED_EMAILS`, it shows the MCP URL and how to connect each client; nobody else sees that guide. Sign-in uses the same callback URL, so there is nothing more to set up. For Claude Code:
 
 ```sh
 claude mcp add --transport http wishbox https://wishbox.<your-subdomain>.workers.dev/mcp
@@ -40,7 +40,7 @@ The AI uses wishbox only when your message starts with `wishbox`:
 
 Saying "remember this" without `wishbox` leaves it to your AI app.
 
-To change how the AI uses wishbox, add a variable `WISHBOX_INSTRUCTIONS` in the Cloudflare dashboard (Workers & Pages, wishbox, Settings, Variables and Secrets). Its text replaces the built-in instructions, which the Worker's page shows; delete the variable to go back. Clients see the change after they reconnect.
+To change how the AI uses wishbox, add a variable `WISHBOX_INSTRUCTIONS` in the Cloudflare dashboard (Workers & Pages, wishbox, Settings, Variables and Secrets). Its text replaces the built-in instructions, which the Worker's page shows once you sign in; delete the variable to go back. Clients see the change after they reconnect.
 
 ## Retention
 

@@ -39,7 +39,8 @@ export function showError(message: string, status = 400, headers?: Headers): Res
   return renderPage("Couldn't connect", `<p>${escapeHtml(message)}</p><p>Start connecting again from your AI app.</p>`, status, headers);
 }
 
-function isSignInProvider(value: unknown): value is SignInProvider {
+/** Whether this value names a sign-in provider wishbox knows. */
+export function isSignInProvider(value: unknown): value is SignInProvider {
   return (SIGN_IN_PROVIDERS as readonly unknown[]).includes(value);
 }
 
@@ -62,21 +63,26 @@ function renderConsent(details: ConsentDescription, handle: string, providers: S
 
 /** Sends the browser to the provider's sign-in, carrying the approved request in workers-oauth-provider's state. */
 async function startUpstream(c: Context<AppEnv>, request: AuthRequest, provider: SignInProvider, headers: Headers): Promise<Response> {
-  const config = SIGN_IN_PROVIDER_CONFIGS[provider];
   const data: UpstreamData = { provider, codeVerifier: createRandomToken() };
   const upstream = await readHelpers(c).beginUpstream(request, { data, headers });
+  upstream.headers.set("location", await buildProviderSignInUrl(c, provider, upstream.state, data.codeVerifier));
+  return new Response(null, { status: 302, headers: upstream.headers });
+}
+
+/** The provider's sign-in URL, coming back to this Worker's callback with `state`. Used by MCP and page sign-in alike. */
+export async function buildProviderSignInUrl(c: Context<AppEnv>, provider: SignInProvider, state: string, codeVerifier: string): Promise<string> {
+  const config = SIGN_IN_PROVIDER_CONFIGS[provider];
   const url = new URL(config.authorizeUrl);
   url.search = new URLSearchParams({
     client_id: config.readClient(c.env).clientId,
     redirect_uri: buildCallbackUrl(new URL(c.req.url).origin, provider),
     response_type: "code",
     scope: config.scope,
-    state: upstream.state,
-    code_challenge: await createPkceChallenge(data.codeVerifier),
+    state,
+    code_challenge: await createPkceChallenge(codeVerifier),
     code_challenge_method: "S256",
   }).toString();
-  upstream.headers.set("location", url.toString());
-  return new Response(null, { status: 302, headers: upstream.headers });
+  return url.toString();
 }
 
 /** Turns the library's refusals into a redirect to the client or a plain page. */

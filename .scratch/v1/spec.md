@@ -14,7 +14,7 @@ I work with several AI agent sessions at once and one after another: Claude Code
 - Each email has its own private memories. The same email sees the same memories from every client; another email never sees them.
 - You speak to it with a trigger word that is not "memory", so it doesn't collide with the client's own memory: `wishbox save …`, `wishbox list`, `wishbox search …`, `wishbox delete …`.
 - Every memory expires: after `RETENTION_DAYS` (30 by default), or after the `keep` time given when saving (up to one year). A daily job deletes expired memories; an expired memory is never shown, even before then.
-- The only page is a guide: until GitHub sign-in is set up it is a setup checklist with your real callback URL; afterwards it shows how to connect each client and the trigger words.
+- The only page is a guide: until GitHub sign-in is set up it is a setup checklist with your real callback URL; afterwards it asks you to sign in, and shows an allowed email how to connect each client and the trigger words.
 - The instructions the AI reads can be replaced through the `WISHBOX_INSTRUCTIONS` variable.
 
 ## User Stories
@@ -44,6 +44,7 @@ I work with several AI agent sessions at once and one after another: Claude Code
 
 16. As a user, I want the page to show the MCP URL and the exact `claude mcp add --transport http wishbox <url>/mcp` command, so that connecting Claude Code is one paste.
 17. As a user, I want the page to explain adding it to Claude Desktop and claude.ai as a custom connector, and to any MCP client, so that every client I use can connect.
+17a. As the owner, I want the connect guide shown only to an allowed email signed in on the page, so that strangers who find the URL learn nothing about my wishbox.
 18. As a user, I want the first use from a client to open GitHub sign-in in my browser, so that I prove my email once per client.
 19. As a user, I want wishbox to use my verified primary GitHub email, so that nobody gets in with an unverified address.
 20. As a user not on the list, I want a plain "This email isn't allowed" page, so that I know why I can't connect.
@@ -122,9 +123,10 @@ I work with several AI agent sessions at once and one after another: Claude Code
   - Numbers above a maximum are lowered to it. Times are UTC ISO 8601.
 - **Instructions.** The built-in server instructions say: use these tools only when the user's message starts with `wishbox`, followed by save, list, search or delete; don't use them for "remember" or the client's own memory; for `wishbox delete <words>`, search, show the match and ask before deleting by id. `WISHBOX_INSTRUCTIONS`, when set, replaces the server instructions entirely; tool descriptions stay built in.
 - **The daily job** deletes every memory, and its index rows, whose expiry has passed, in batches, and logs the count.
-- **The page** at the Worker's root, public, no sign-in, no script needed, two states:
+- **The page** at the Worker's root, no script needed, three states:
   - *Setup:* while GitHub's secrets (or Google's) aren't both set: the callback URL(s) built from the request's origin, the link to GitHub's New OAuth App page with the values to enter, where to add the secrets in the Cloudflare dashboard, and set/missing for each secret and for `ALLOWED_EMAILS`.
-  - *Connect:* the MCP URL, the Claude Code command, Claude Desktop and claude.ai custom connector steps, generic client notes, the trigger-word cheat sheet, the retention rule with the current `RETENTION_DAYS`, the instructions in use, and the note that clients see changed instructions after reconnecting.
+  - *Sign-in:* once set up, a browser without a valid page session sees only "Sign in with GitHub" / "Sign in with Google" for the providers set up, and none of the guide. Page sign-in comes back to the same `/auth/<provider>/callback`, told apart from MCP sign-in by its own state (random, PKCE, kept in KV for 10 minutes, used once, bound to the browser by an HttpOnly cookie). The email must be verified and on `ALLOWED_EMAILS`; then a 7-day session cookie (HMAC-signed with the KV key, HttpOnly, Secure, SameSite=Lax) carries the lowercase email and expiry. Every view re-checks the email against `ALLOWED_EMAILS`; a tampered, expired or wrongly signed cookie counts as signed out. Sign out is a same-origin POST that clears the cookie.
+  - *Connect,* for a signed-in allowed email, with "Signed in as <email>" and Sign out: the MCP URL, the Claude Code command, Claude Desktop and claude.ai custom connector steps, generic client notes, the trigger-word cheat sheet, the retention rule with the current `RETENTION_DAYS`, the instructions in use, and the note that clients see changed instructions after reconnecting.
 - **Updating.** The fork redeploys on push; Sync fork is the update. New migrations apply on the first request.
 
 ## Testing Decisions
@@ -132,7 +134,7 @@ I work with several AI agent sessions at once and one after another: Claude Code
 - **One seam: the Worker.** Tests call the Worker's fetch and scheduled handlers from outside, as a client and as Cloudflare's cron would, and assert only on what comes back: page HTML, MCP answers and what later calls return. No test reaches into modules, tables or the index directly.
 - **Doubles copied from Fanout:** D1 backed by Node's built-in SQLite, an in-memory KV, a fake network with a fake GitHub (and Google) that returns the email a test chooses, the sign-in helper that completes the MCP OAuth flow, and a fake clock for expiry.
 - **What the tests cover:**
-  - The page shows the setup checklist with the request's callback URL until both GitHub secrets exist, never their values, then the connect guide with the instructions in use.
+  - The page shows the setup checklist with the request's callback URL until both GitHub secrets exist, never their values, then only sign-in until an allowed email signs in on the page, then the connect guide with the instructions in use.
   - `/mcp` refuses everyone before sign-in is set up.
   - An email not on the list gets no grant; a removed email is refused on its next call; adding it back restores its unexpired memories.
   - The same email through GitHub and Google sees the same memories; emails compare case-insensitively.

@@ -2,10 +2,12 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The public page at the Worker's root: a setup checklist until a sign-in provider has both its secrets,
- * then the guide to connecting clients. It shows whether each secret is set, never its value.
+ * The page at the Worker's root: a public setup checklist until a sign-in provider has both its secrets, then
+ * sign-in, and the guide to connecting clients for an allowed email signed in. It shows whether each secret is
+ * set, never its value.
  */
-import { listSignInProviders } from "../auth/allowlist";
+import { listSignInProviders, type SignInProvider } from "../auth/allowlist";
+import { SIGN_IN_PROVIDER_CONFIGS } from "../auth/sign-in-providers";
 import type { Env } from "../env";
 import { buildCallbackUrl } from "../mcp/authorize-routes";
 import { instructionsInUse } from "../mcp/instructions";
@@ -17,10 +19,12 @@ import { SECURITY_HEADERS } from "./security-headers";
 const COPY_SCRIPT =
   'for(const b of document.querySelectorAll("button[data-copy]")){b.hidden=false;b.onclick=()=>navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)}';
 
-/** The page for this request's origin. */
-export async function renderHomePage(env: Env, origin: string): Promise<Response> {
-  const isSetUp = listSignInProviders(env).length > 0;
-  const body = (isSetUp ? renderConnectGuide(env, origin) : renderSetupChecklist(env, origin)) + `<script>${COPY_SCRIPT}</script>`;
+/** The page for this request's origin, as `signedInEmail` (an allowed email, or null when signed out) sees it. */
+export async function renderHomePage(env: Env, origin: string, signedInEmail: string | null): Promise<Response> {
+  const providers = listSignInProviders(env);
+  const isSetUp = providers.length > 0;
+  const content = !isSetUp ? renderSetupChecklist(env, origin) : signedInEmail ? renderConnectGuide(env, origin, signedInEmail) : renderSignIn(providers);
+  const body = content + `<script>${COPY_SCRIPT}</script>`;
   const scriptHash = await hashScript(COPY_SCRIPT);
   const headers = new Headers({ "Content-Security-Policy": `${SECURITY_HEADERS["Content-Security-Policy"]}; script-src '${scriptHash}'` });
   return renderPage(isSetUp ? "wishbox" : "Set up wishbox", body, 200, headers);
@@ -56,10 +60,18 @@ ${renderStatus("GOOGLE_CLIENT_SECRET", env.GOOGLE_CLIENT_SECRET)}
 </ul>`;
 }
 
-function renderConnectGuide(env: Env, origin: string): string {
+function renderSignIn(providers: SignInProvider[]): string {
+  const buttons = providers
+    .map((p) => `<form method="post" action="/auth/${p}/sign-in"><button>Sign in with ${SIGN_IN_PROVIDER_CONFIGS[p].name}</button></form>`)
+    .join("\n");
+  return `<p>Sign in with an allowed email to see how to connect your AI apps.</p>\n${buttons}`;
+}
+
+function renderConnectGuide(env: Env, origin: string, email: string): string {
   const mcpUrl = `${origin}/mcp`;
   const isBuiltIn = !env.WISHBOX_INSTRUCTIONS?.trim();
-  return `<p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
+  return `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>
+<p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
 <h2>Claude Code</h2>
 <p>${renderCopyable("claude-code", `claude mcp add --transport http wishbox ${mcpUrl}`)}</p>
 <h2>Claude Desktop and claude.ai</h2>
