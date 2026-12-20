@@ -38,7 +38,7 @@ Checked: 2026-12-20, from each vendor's docs (fetched that day). Server: `https:
 2. Sign-in: OAuth configured in the dialog. Uses static credentials if given, else CIMD (if the auth server supports it and the creator chooses CIMD) or DCR. Exactly when the user is sent to sign in is not spelled out.
 3. Server `instructions`: yes, used as server-wide guidance; re-pulled on "Refresh"; keep the first 512 chars self-contained.
 4. Standing instructions: not covered (ChatGPT custom instructions/Projects; not checked).
-5. Plan: Business and Enterprise/Edu workspaces, web only. Business: only admins/owners create and publish. Enterprise/Edu: admins/owners, or members granted via RBAC. Developer Mode is no longer needed first. No documented path for Free/Plus/Pro. For refresh tokens, advertise `offline_access` in auth server metadata.
+5. Plan: Business and Enterprise/Edu workspaces, web only. Business: only admins/owners create and publish. Enterprise/Edu: admins/owners, or members granted via RBAC. Developer Mode is no longer needed first. No documented path for Free/Plus/Pro. Re-checked 2026-12-20 (ticket 06): unchanged; help article 12584461 names only Business and Enterprise/Edu, FAQ says web only, no Developer Mode needed. For the current Plugins flow it does not say when OAuth sign-in starts (legacy flow: an authorization prompt on Scan Tools). For refresh tokens, advertise `offline_access` in auth server metadata.
 6. https://help.openai.com/en/articles/12584461 , https://developers.openai.com/api/docs/guides/developer-mode
 
 ## Gemini CLI
@@ -60,7 +60,7 @@ cursor.com/docs/* returned 308 redirects to docs.grok.com/build/..., whose pages
    ```json
    { "mcpServers": { "wishbox": { "url": "https://wishbox.example.workers.dev/mcp" } } }
    ```
-2. Sign-in: OAuth supported (authorization code + PKCE). How it is triggered (button/automatic) is NOT documented on the page. DCR/CIMD not mentioned; an `auth` object (`CLIENT_ID`, `CLIENT_SECRET`, `scopes`) exists for static clients.
+2. Sign-in: OAuth supported (authorization code + PKCE). How it is triggered (button/automatic) is NOT documented on the page. Re-checked 2026-12-20 (ticket 06): still not documented; the page only says marketplace entries authenticate via "Add to Grok Build". Cursor forum threads (not docs) describe a Connect button / "Needs authentication" label in MCP settings that opens the sign-in, with known bugs. The guide says the docs don't say, and points at those. DCR/CIMD not mentioned; an `auth` object (`CLIENT_ID`, `CLIENT_SECRET`, `scopes`) exists for static clients.
 3. Server `instructions`: not documented (capabilities listed: tools, prompts, resources, roots, elicitation, apps).
 4. Standing instructions: `.cursor/rules/*.mdc`, `AGENTS.md` (root and subdirs), User Rules in Customize -> Rules.
 5. Plan: none stated.
@@ -92,7 +92,7 @@ Every client above documents native remote HTTP + OAuth, so no `mcp-remote` work
 
 ## Not confirmed
 - Cursor/"Grok Build" redirect and rename: observed, not explained.
-- Cursor and Devin Desktop: how the first OAuth sign-in starts; Devin Desktop remote JSON key.
+- Cursor (re-checked 2026-12-20, still undocumented) and Devin Desktop: how the first OAuth sign-in starts; Devin Desktop remote JSON key.
 - Server `instructions` handling in claude.ai/Desktop, Cursor, VS Code, Devin Desktop.
 - ChatGPT: no individual-plan path documented; exact sign-in moment.
 - Copilot plan defaults for the MCP policy.

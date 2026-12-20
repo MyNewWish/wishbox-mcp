@@ -108,6 +108,30 @@ describe("the connect guide, signed in", () => {
     expect(html).not.toContain("gh-secret");
   });
 
+  it("gives each agent a section that opens and closes, with its setup using the real URL, how sign-in starts and its instructions file", async () => {
+    const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
+    const url = `${ORIGIN}/mcp`;
+    const pasteLine = "When my message starts with `wishbox`, use the wishbox MCP tools. Otherwise don&#39;t use them.";
+    const expectedByAgent: Record<string, string[]> = {
+      "Claude Code": [`claude mcp add --transport http wishbox ${url}`, "/mcp", "claude mcp login wishbox", "CLAUDE.md"],
+      "claude.ai and Claude Desktop": ["Add custom connector", "Connect", "Free plan allows one custom connector", "Owner", "instructions"],
+      Codex: [`codex mcp add wishbox --url ${url}`, `url = &quot;${url}&quot;`, "codex mcp login wishbox", "Authenticate", "AGENTS.md"],
+      ChatGPT: ["Add custom MCP server", url, "OAuth", "Business, Enterprise or Edu", "web", "admin"],
+      "Gemini CLI": [`gemini mcp add --transport http wishbox ${url}`, "/mcp auth wishbox", "GEMINI.md"],
+      Cursor: [`&quot;url&quot;: &quot;${url}&quot;`, ".cursor/mcp.json", "do not say how sign-in starts", "AGENTS.md"],
+      "VS Code with GitHub Copilot": [`&quot;type&quot;: &quot;http&quot;`, `&quot;url&quot;: &quot;${url}&quot;`, "browser opens", "MCP servers in Copilot", ".github/copilot-instructions.md"],
+      "Other MCP clients": [url, "Streamable HTTP", "OAuth"],
+    };
+
+    for (const [agent, expectedTexts] of Object.entries(expectedByAgent)) {
+      const section = html.match(new RegExp(`<details><summary>${agent}</summary>(.*?)</details>`, "s"))?.[1];
+      expect(section, agent).toBeDefined();
+      for (const text of expectedTexts) expect(section, `${agent}: ${text}`).toContain(text);
+      expect(section, agent).toContain(pasteLine);
+      expect(section, agent).toMatch(/data-copy="[^"]+" hidden/);
+    }
+  });
+
   it("is the connect guide with Google alone set up too", async () => {
     const html = await viewSignedIn(withGoogleSignIn(createFakeEnv()));
 

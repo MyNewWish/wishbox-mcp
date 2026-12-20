@@ -19,6 +19,9 @@ import { SECURITY_HEADERS } from "./security-headers";
 const COPY_SCRIPT =
   'for(const b of document.querySelectorAll("button[data-copy]")){b.hidden=false;b.onclick=()=>navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent)}';
 
+/** The line each agent's instructions file gets, so the trigger holds where an agent ignores the server's instructions. */
+const PASTE_IN_LINE = "When my message starts with `wishbox`, use the wishbox MCP tools. Otherwise don't use them.";
+
 /** The page for this request's origin, as `signedInEmail` (an allowed email, or null when signed out) sees it. */
 export async function renderHomePage(env: Env, origin: string, signedInEmail: string | null): Promise<Response> {
   const providers = listSignInProviders(env);
@@ -73,12 +76,7 @@ function renderConnectGuide(env: Env, origin: string, email: string): string {
   const isBuiltIn = !env.WISHBOX_INSTRUCTIONS?.trim();
   return `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>
 <p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
-<h2>Claude Code</h2>
-<p>${renderCopyable("claude-code", `claude mcp add --transport http wishbox ${mcpUrl}`)}</p>
-<h2>Claude Desktop and claude.ai</h2>
-<p>Open Settings, Connectors, Add custom connector. Enter the name <code>wishbox</code> and the MCP URL above, then click Connect.</p>
-<h2>Other MCP clients</h2>
-<p>Any client that speaks MCP over HTTP with OAuth sign-in can connect with the MCP URL. The first time, your browser opens: approve the client, then sign in with an email on the allowlist.</p>
+${renderAgentSections(mcpUrl)}
 <h2>Trigger words</h2>
 <p>The AI uses wishbox only when your message starts with <code>wishbox</code>:</p>
 <ul>
@@ -95,6 +93,89 @@ function renderConnectGuide(env: Env, origin: string, email: string): string {
 <p>${isBuiltIn ? "The built-in instructions:" : "From <code>WISHBOX_INSTRUCTIONS</code>:"}</p>
 <pre>${escapeHtml(instructionsInUse(env))}</pre>
 <p>To replace them, add a variable <code>WISHBOX_INSTRUCTIONS</code> in the Cloudflare dashboard: Workers &amp; Pages, wishbox, Settings, Variables and Secrets. A client sees changed instructions only after it reconnects.</p>`;
+}
+
+/**
+ * One section per agent that the reader opens and closes, each with its setup, how sign-in starts, any plan limit
+ * and the line for its instructions file. Steps follow each vendor's docs as checked on 2026-12-20
+ * (.scratch/v1.1/agent-connect.md lists the pages).
+ */
+function renderAgentSections(mcpUrl: string): string {
+  const jsonUrl = JSON.stringify(mcpUrl);
+  const renderSection = (id: string, agent: string, steps: string, instructionsFile: string): string =>
+    `<details><summary>${agent}</summary>
+${steps}
+<p>Add this line to ${instructionsFile}, so the trigger works even where the agent ignores wishbox's instructions: ${renderCopyable(`${id}-line`, PASTE_IN_LINE)}</p>
+</details>`;
+  return `<h2>Connect your agent</h2>
+${renderSection(
+  "claude-code",
+  "Claude Code",
+  `<p>Run: ${renderCopyable("claude-code", `claude mcp add --transport http wishbox ${mcpUrl}`)}</p>
+<p>To sign in, run <code>/mcp</code> in a session and pick wishbox, or run <code>claude mcp login wishbox</code> in a terminal. Your browser opens.</p>`,
+  "<code>CLAUDE.md</code>",
+)}
+${renderSection(
+  "claude-ai",
+  "claude.ai and Claude Desktop",
+  `<p>On claude.ai open Customize, Connectors, Add, Add custom connector. Enter this URL: ${renderCopyable("claude-ai", mcpUrl)}</p>
+<p>Keep the detected OAuth sign-in and click Add. Then click Connect on the connector and sign in. Claude Desktop uses the same connectors. Turn wishbox on in a chat from its + menu, Connectors.</p>
+<p>The Free plan allows one custom connector. On Team and Enterprise an Owner adds it in Organization settings, Connectors, then members connect.</p>`,
+  "your Project's instructions",
+)}
+${renderSection(
+  "codex",
+  "Codex",
+  `<p>Run: ${renderCopyable("codex", `codex mcp add wishbox --url ${mcpUrl}`)}</p>
+<p>Or add to <code>~/.codex/config.toml</code>:</p>
+${renderCopyableBlock("codex-config", `[mcp_servers.wishbox]\nurl = ${jsonUrl}`)}
+<p>To sign in, run <code>codex mcp login wishbox</code>. In the IDE extension and the desktop app, select Authenticate.</p>`,
+  "<code>AGENTS.md</code>",
+)}
+${renderSection(
+  "chatgpt",
+  "ChatGPT",
+  `<p>On ChatGPT on the web open Plugins, +, Add custom MCP server. Name it wishbox and enter this URL: ${renderCopyable("chatgpt", mcpUrl)}</p>
+<p>Choose OAuth, accept the warning, create it as a plugin and install it. Then mention it with @ in a new chat. When sign-in starts is not spelled out in OpenAI's docs.</p>
+<p>It needs a Business, Enterprise or Edu workspace, on the web only. In Business only an admin or owner can add it; in Enterprise and Edu an admin can let members add it. OpenAI's docs give no way for Free, Plus or Pro.</p>`,
+  "your custom instructions",
+)}
+${renderSection(
+  "gemini",
+  "Gemini CLI",
+  `<p>Run: ${renderCopyable("gemini", `gemini mcp add --transport http wishbox ${mcpUrl}`)}</p>
+<p>Sign-in starts by itself on first use and opens your browser, so it needs a local browser, not SSH. To start it yourself run <code>/mcp auth wishbox</code>.</p>`,
+  "<code>GEMINI.md</code>",
+)}
+${renderSection(
+  "cursor",
+  "Cursor",
+  `<p>Add to <code>~/.cursor/mcp.json</code>, or <code>.cursor/mcp.json</code> in a project:</p>
+${renderCopyableBlock("cursor-config", JSON.stringify({ mcpServers: { wishbox: { url: mcpUrl } } }, null, 2))}
+<p>Cursor signs in with OAuth, but its docs do not say how sign-in starts. Look for wishbox in Cursor's MCP settings and click Connect or Needs authentication there.</p>`,
+  "<code>AGENTS.md</code>",
+)}
+${renderSection(
+  "vscode",
+  "VS Code with GitHub Copilot",
+  `<p>Add to <code>.vscode/mcp.json</code>, or run MCP: Add Server:</p>
+${renderCopyableBlock("vscode-config", JSON.stringify({ servers: { wishbox: { type: "http", url: mcpUrl } } }, null, 2))}
+<p>A browser opens to sign in the first time; if it doesn't, choose Authenticate in the server's menu.</p>
+<p>On Copilot Business and Enterprise the policy "MCP servers in Copilot" must be on.</p>`,
+  "<code>.github/copilot-instructions.md</code>",
+)}
+${renderSection(
+  "other",
+  "Other MCP clients",
+  `<p>Any client that speaks MCP over Streamable HTTP with OAuth sign-in can connect with this URL: ${renderCopyable("other", mcpUrl)}</p>
+<p>The first time, your browser opens: approve the client, then sign in with an email on the allowlist.</p>`,
+  "the client's instructions file",
+)}`;
+}
+
+/** Multi-line text the reader may copy, such as a config file entry. */
+function renderCopyableBlock(id: string, text: string): string {
+  return `<pre id="${id}">${escapeHtml(text)}</pre><button type="button" data-copy="${id}" hidden>Copy</button>`;
 }
 
 /** Text the reader may copy: always selectable, with a button that appears only when the script runs. */
