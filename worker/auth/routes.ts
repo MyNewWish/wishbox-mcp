@@ -102,7 +102,7 @@ authRoutes.post("/:signInProvider/sign-in", requireSameOrigin(), async (c) => {
   return new Response(null, { status: 302, headers });
 });
 
-/** The provider's return to a page sign-in: on success a page session, then the root page. */
+/** The provider's return to a page sign-in: on success a page session, then Notes, the home after sign-in. */
 async function finishPageSignIn(c: Context<AppEnv>, state: string): Promise<Response> {
   const headers = new Headers({ "set-cookie": CLEAR_PAGE_STATE_COOKIE });
   const showFailure = (message: string, status: number) =>
@@ -112,7 +112,7 @@ async function finishPageSignIn(c: Context<AppEnv>, state: string): Promise<Resp
   const email = await readAllowedEmail(c, signIn.provider, signIn.codeVerifier, headers, showFailure);
   if (email instanceof Response) return email;
   headers.append("set-cookie", await createSessionCookie(c.env, email));
-  headers.set("location", "/");
+  headers.set("location", "/memories");
   return new Response(null, { status: 302, headers });
 }
 

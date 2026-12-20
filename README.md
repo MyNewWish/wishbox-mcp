@@ -21,7 +21,7 @@ Open your Worker's URL (`https://wishbox.<your-subdomain>.workers.dev`). Until s
 
 ## 3. Connect your clients
 
-Reload the page: it now asks you to sign in with GitHub (or Google). Once you sign in with an email on `ALLOWED_EMAILS`, it shows the MCP URL and how to connect each client; nobody else sees that guide. Sign-in uses the same callback URL, so there is nothing more to set up. For Claude Code:
+Reload the page: it now asks you to sign in with GitHub (or Google). Once you sign in with an email on `ALLOWED_EMAILS`, you land on Notes; its Connect tab shows the MCP URL and how to connect each AI app, and nobody else sees it. Sign-in uses the same callback URL, so there is nothing more to set up. For Claude Code:
 
 ```sh
 claude mcp add --transport http wishbox https://wishbox.<your-subdomain>.workers.dev/mcp

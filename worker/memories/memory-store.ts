@@ -40,6 +40,8 @@ export interface SearchInput {
   limit?: number;
   /** How many of the best matches to skip, for a page further on; none when left out. */
   offset?: number;
+  /** Only memories saved or updated at or after this time; any time when left out. The Notes page's date chips; no MCP tool sets it. */
+  earliestSavedAt?: number;
 }
 
 /** A row of the memories table, as read. */
@@ -155,15 +157,21 @@ export async function searchMemories(env: Env, email: string, input: SearchInput
   const keywords = cleanKeywords(input.keywords);
   if (keywords.length > MAX_KEYWORD_COUNT) throw new MemoryError(`At most ${MAX_KEYWORD_COUNT} keywords.`);
   const limit = Math.min(input.limit ?? (keywords.length ? DEFAULT_SEARCH_LIMIT : DEFAULT_RECENT_LIMIT), MAX_SEARCH_LIMIT);
-  // ?1 email, ?2 now, ?3 limit, ?4 offset, then one parameter per keyword.
-  const score = keywords.length ? keywords.map((_, i) => `(text LIKE ?${i + 5} ESCAPE '\\')`).join(" + ") : "1";
+  // ?1 email, ?2 now, ?3 limit, ?4 offset, ?5 earliest saved time, then one parameter per keyword.
+  const score = keywords.length ? keywords.map((_, i) => `(text LIKE ?${i + 6} ESCAPE '\\')`).join(" + ") : "1";
   const { results } = await env.DB.prepare(
-    `SELECT id, text, saved_at FROM (SELECT id, text, saved_at, ${score} AS score FROM memories WHERE ${VISIBLE_TO_CALLER})
+    `SELECT id, text, saved_at FROM (SELECT id, text, saved_at, ${score} AS score FROM memories WHERE ${VISIBLE_TO_CALLER} AND saved_at >= ?5)
      WHERE score > 0 ORDER BY score DESC, saved_at DESC, id DESC LIMIT ?3 OFFSET ?4`,
   )
-    .bind(email, Date.now(), limit, input.offset ?? 0, ...keywords.map(toContainsPattern))
+    .bind(email, Date.now(), limit, input.offset ?? 0, input.earliestSavedAt ?? 0, ...keywords.map(toContainsPattern))
     .all<MemoryRow>();
   return { items: results.map(toMemory) };
+}
+
+/** How many unexpired memories this email has. */
+export async function countMemories(env: Env, email: string): Promise<number> {
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM memories WHERE ${VISIBLE_TO_CALLER}`).bind(email, Date.now()).first<{ count: number }>();
+  return row?.count ?? 0;
 }
 
 /** Permanently deletes one of this email's unexpired memories; refused like a missing id otherwise. */

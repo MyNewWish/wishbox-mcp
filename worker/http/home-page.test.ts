@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The page at the root: the public setup checklist, then the guide to connecting clients behind sign-in.
+// The page at the root (the public setup checklist, then sign-in, then on to Notes) and the Connect page behind sign-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../env";
 import { createFakeEnv } from "../testing/fake-env";
@@ -24,22 +24,36 @@ async function viewPage(env: Env, jar: CookieJar): Promise<string> {
   return (await send(env, "/", { headers: { cookie: jar.header() } })).text();
 }
 
-/** The root page after signing in to it as the owner. */
-async function viewSignedIn(env: Env): Promise<string> {
+/** This page (the Connect page unless another is given) after signing in to wishbox as the owner. */
+async function viewSignedIn(env: Env, path = "/connect"): Promise<string> {
   const { jar } = await signInToPage(env, network, { provider: env.GITHUB_CLIENT_ID ? "github" : "google", email: "owner@example.com" });
-  return viewPage(env, jar);
+  return (await send(env, path, { headers: { cookie: jar.header() } })).text();
+}
+
+/** Whether this browser is signed in: the root page sends it on to Notes. */
+async function isSignedIn(env: Env, jar: CookieJar): Promise<boolean> {
+  return (await send(env, "/", { headers: { cookie: jar.header() } })).headers.get("location") === "/memories";
 }
 
 describe("the page in any state", () => {
-  it("tells the browser not to keep it, so the back button can't show the guide after signing out", async () => {
+  it("tells the browser not to keep it or the Connect page, so the back button can't show the guide after signing out", async () => {
     const env = withGitHubSignIn(createFakeEnv());
     const { jar } = await signInToPage(env, network, { provider: "github", email: "owner@example.com" });
 
     const signedIn = await send(env, "/", { headers: { cookie: jar.header() } });
+    const connect = await send(env, "/connect", { headers: { cookie: jar.header() } });
+    const signedOut = await send(env, "/");
     const setup = await send(createFakeEnv(), "/");
 
-    expect(signedIn.headers.get("cache-control")).toBe("no-store");
-    expect(setup.headers.get("cache-control")).toBe("no-store");
+    for (const response of [signedIn, connect, signedOut, setup]) expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("uses one stylesheet with the system fonts, and no external font or style", async () => {
+    const html = await (await send(createFakeEnv(), "/")).text();
+
+    expect(html.match(/<style>/g)).toHaveLength(1);
+    expect(html).toContain("system-ui");
+    expect(html).not.toMatch(/fonts\.googleapis|<link|style="/);
   });
 });
 
@@ -83,7 +97,7 @@ describe("the page before sign-in is set up", () => {
     expect(html.indexOf("Step 1")).toBeLessThan(html.indexOf("Step 2"));
     expect(html).toContain("you@example.com,partner@example.com");
     expect(html).toMatch(/ALLOWED_EMAILS<\/code>: missing/);
-    expect(html).not.toContain("Sign in with GitHub");
+    expect(html).not.toContain("Continue with GitHub");
   });
 
   it("lists Google's callback URL and secrets as the other sign-in choice", async () => {
@@ -108,74 +122,81 @@ describe("the page before sign-in is set up", () => {
   });
 });
 
-describe("the connect guide, signed in", () => {
-  it("shows the MCP URL, the Claude Code command and the other clients' steps, and no secret", async () => {
+describe("the Connect page", () => {
+  it("shows the MCP URL with Copy, the list of AI apps by link, Claude Code's steps first, and no secret", async () => {
     const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
 
-    expect(html).toContain(`${ORIGIN}/mcp`);
+    expect(html).toContain("<title>Connect an AI app · wishbox</title>");
+    expect(html).toContain(`<code id="mcp-url">${ORIGIN}/mcp</code>`);
+    expect(html).toContain('data-copy="mcp-url" hidden');
+    for (const app of ["claude-code", "claude-ai", "codex", "chatgpt", "gemini", "cursor", "vscode", "other"]) expect(html).toContain(`href="/connect?app=${app}"`);
+    expect(html).toContain('<a href="/connect?app=claude-code" aria-current="true">Claude Code</a>');
     expect(html).toContain(`claude mcp add --transport http wishbox ${ORIGIN}/mcp`);
-    expect(html).toContain("Add custom connector");
-    expect(html).toContain("Other MCP clients");
+    expect(html).not.toContain("Add custom connector");
     expect(html).not.toContain("GITHUB_CLIENT_SECRET");
     expect(html).not.toContain("gh-secret");
   });
 
-  it("gives each agent a section that opens and closes, with its setup using the real URL, how sign-in starts and its instructions file", async () => {
-    const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
+  it("shows the chosen app's add, sign-in and instructions-line steps with the real URL, and any plan limit as a notice", async () => {
+    const env = withGitHubSignIn(createFakeEnv());
+    const { jar } = await signInToPage(env, network, { provider: "github", email: "owner@example.com" });
     const url = `${ORIGIN}/mcp`;
     const pasteLine = "When my message starts with `wishbox`, use the wishbox MCP tools. Otherwise don&#39;t use them.";
-    const expectedByAgent: Record<string, string[]> = {
-      "Claude Code": [`claude mcp add --transport http wishbox ${url}`, "/mcp", "claude mcp login wishbox", "CLAUDE.md"],
-      "claude.ai and Claude Desktop": ["Add custom connector", "Connect", "Free plan allows one custom connector", "Owner", "instructions"],
-      Codex: [`codex mcp add wishbox --url ${url}`, `url = &quot;${url}&quot;`, "codex mcp login wishbox", "Authenticate", "AGENTS.md"],
-      ChatGPT: ["Add custom MCP server", url, "OAuth", "Business, Enterprise or Edu", "web", "admin"],
-      "Gemini CLI": [`gemini mcp add --transport http wishbox ${url}`, "/mcp auth wishbox", "GEMINI.md"],
-      Cursor: [`&quot;url&quot;: &quot;${url}&quot;`, ".cursor/mcp.json", "do not say how sign-in starts", "AGENTS.md"],
-      "VS Code with GitHub Copilot": [`&quot;type&quot;: &quot;http&quot;`, `&quot;url&quot;: &quot;${url}&quot;`, "browser opens", "MCP servers in Copilot", ".github/copilot-instructions.md"],
-      "Other MCP clients": [url, "Streamable HTTP", "OAuth"],
+    const expectedByApp: Record<string, [string, string[]]> = {
+      "claude-code": ["Claude Code", [`claude mcp add --transport http wishbox ${url}`, "/mcp", "claude mcp login wishbox", "CLAUDE.md"]],
+      "claude-ai": ["claude.ai &amp; Claude Desktop", ["Add custom connector", "Connect", "Free plan allows one custom connector", "Owner", "instructions"]],
+      codex: ["Codex", [`codex mcp add wishbox --url ${url}`, `url = &quot;${url}&quot;`, "codex mcp login wishbox", "Authenticate", "AGENTS.md"]],
+      chatgpt: ["ChatGPT", ["Add custom MCP server", url, "OAuth", "Business, Enterprise or Edu", "web", "admin"]],
+      gemini: ["Gemini CLI", [`gemini mcp add --transport http wishbox ${url}`, "/mcp auth wishbox", "GEMINI.md"]],
+      cursor: ["Cursor", [`&quot;url&quot;: &quot;${url}&quot;`, ".cursor/mcp.json", "do not say how sign-in starts", "AGENTS.md"]],
+      vscode: ["VS Code with GitHub Copilot", [`&quot;type&quot;: &quot;http&quot;`, `&quot;url&quot;: &quot;${url}&quot;`, "browser opens", "MCP servers in Copilot", ".github/copilot-instructions.md"]],
+      other: ["Other MCP clients", [url, "Streamable HTTP", "OAuth"]],
     };
 
-    for (const [agent, expectedTexts] of Object.entries(expectedByAgent)) {
-      const section = html.match(new RegExp(`<details><summary>${agent}</summary>(.*?)</details>`, "s"))?.[1];
-      expect(section, agent).toBeDefined();
-      for (const text of expectedTexts) expect(section, `${agent}: ${text}`).toContain(text);
-      expect(section, agent).toContain(pasteLine);
-      expect(section, agent).toMatch(/data-copy="[^"]+" hidden/);
+    for (const [app, [name, expectedTexts]] of Object.entries(expectedByApp)) {
+      const html = await (await send(env, `/connect?app=${app}`, { headers: { cookie: jar.header() } })).text();
+      const section = html.match(new RegExp(`<section class="card app" aria-labelledby="app-name"><h2 id="app-name">${name}</h2>(.*?)</section>`, "s"))?.[1];
+      expect(section, app).toBeDefined();
+      for (const text of expectedTexts) expect(section, `${app}: ${text}`).toContain(text);
+      expect(section, app).toContain("1 · Add wishbox");
+      expect(section, app).toContain("2 · Sign in");
+      expect(section, app).toContain("3 · Optional: add this line to");
+      expect(section, app).toContain(pasteLine);
+      expect(section, app).toMatch(/data-copy="[^"]+" hidden/);
+      expect(html, app).toContain(`<a href="/connect?app=${app}" aria-current="true">`);
+      expect(html.match(/aria-current="true"/g), app).toHaveLength(1);
     }
+    const claudeAi = await (await send(env, "/connect?app=claude-ai", { headers: { cookie: jar.header() } })).text();
+    expect(claudeAi).toMatch(/<p class="notice warn">The Free plan allows one custom connector\./);
   });
 
-  it("is the connect guide with Google alone set up too", async () => {
+  it("shows Claude Code for an app it doesn't know", async () => {
+    const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()), "/connect?app=%3Cb%3E");
+
+    expect(html).toContain('<h2 id="app-name">Claude Code</h2>');
+    expect(html).not.toContain("<b>");
+  });
+
+  it("is the Connect page with Google alone set up too", async () => {
     const html = await viewSignedIn(withGoogleSignIn(createFakeEnv()));
 
     expect(html).toContain("claude mcp add");
   });
 
-  it("shows the five commands and the retention rule with the current RETENTION_DAYS", async () => {
-    const env = Object.assign(withGitHubSignIn(createFakeEnv()), { RETENTION_DAYS: "45" });
-
-    const html = await viewSignedIn(env);
+  it("shows the five commands", async () => {
+    const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
 
     for (const command of ["wishbox save &lt;text&gt;", "wishbox recent [n]", "wishbox search &lt;what&gt;", "wishbox update &lt;id&gt; &lt;text&gt;", "wishbox delete &lt;id&gt;"]) {
       expect(html).toContain(`<code>${command}</code>`);
     }
     expect(html).not.toContain("wishbox list");
-    expect(html).toContain("deleted 45 days after it was last saved or updated");
     expect(html).not.toContain("<code>keep");
   });
 
-  it("shows the days actually used when RETENTION_DAYS is out of range", async () => {
-    const env = Object.assign(withGitHubSignIn(createFakeEnv()), { RETENTION_DAYS: "999" });
-
-    const html = await viewSignedIn(env);
-
-    expect(html).toContain("deleted 30 days after");
-  });
-
-  it("shows the built-in instructions and that clients see changes after reconnecting", async () => {
+  it("shows the built-in instructions in a disclosure, and that clients see changes after reconnecting", async () => {
     const html = await viewSignedIn(withGitHubSignIn(createFakeEnv()));
 
-    expect(html).toContain("Call wishbox tools only when the user&#39;s message starts with `wishbox`");
-    expect(html).toContain("only after it reconnects");
+    expect(html).toMatch(/<details><summary>Instructions the AI gets<\/summary>.*Call wishbox tools only when the user&#39;s message starts with `wishbox`.*only after it reconnects.*<\/details>/s);
   });
 
   it("shows WISHBOX_INSTRUCTIONS, escaped, when set", async () => {
@@ -186,27 +207,76 @@ describe("the connect guide, signed in", () => {
     expect(html).toContain("Use &lt;b&gt;wishbox&lt;/b&gt; for notes.");
     expect(html).not.toContain("only when the user");
   });
+
+  it("allows only its copy script, by hash", async () => {
+    const env = withGitHubSignIn(createFakeEnv());
+    const { jar } = await signInToPage(env, network, { provider: "github", email: "owner@example.com" });
+
+    const response = await send(env, "/connect", { headers: { cookie: jar.header() } });
+    const html = await response.text();
+    const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)].map((m) => m[1]!);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scripts[0]));
+
+    expect(scripts).toHaveLength(1);
+    expect(response.headers.get("content-security-policy")).toBe(
+      `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; script-src 'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`,
+    );
+  });
+
+  it("sends a signed-out browser to the root page to sign in", async () => {
+    const response = await send(withGitHubSignIn(createFakeEnv()), "/connect");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("answers that wishbox isn't set up yet before a sign-in provider has its secrets", async () => {
+    expect((await send(createFakeEnv(), "/connect")).status).toBe(503);
+  });
+});
+
+describe("the top bar on every signed-in page", () => {
+  it("has wishbox, Notes and Connect, the current one marked, and the email with Sign out", async () => {
+    const env = withGitHubSignIn(createFakeEnv());
+    const { jar } = await signInToPage(env, network, { provider: "github", email: "owner@example.com" });
+    const view = async (path: string) => (await send(env, path, { headers: { cookie: jar.header() } })).text();
+
+    for (const [path, current] of [["/memories", "/memories"], ["/memories?new=1", "/memories"], ["/memories?edit=m_zzzzzzzz", "/memories"], ["/connect", "/connect"], ["/connect?app=codex", "/connect"]] as [string, string][]) {
+      const html = await view(path);
+      expect(html, path).toContain('<a class="brand" href="/memories">');
+      expect(html, path).toContain(`<a href="${current}" aria-current="page">`);
+      expect(html.match(/aria-current="page"/g), path).toHaveLength(1);
+      expect(html, path).toMatch(/<nav class="tabs" aria-label="Main"><a href="\/memories"[^>]*>Notes<\/a><a href="\/connect"[^>]*>Connect<\/a><\/nav>/);
+      expect(html, path).toContain('<span class="email">owner@example.com</span>');
+      expect(html, path).toContain('<form method="post" action="/auth/sign-out"><button class="button">Sign out</button></form>');
+    }
+  });
 });
 
 describe("the page signed out, once sign-in is set up", () => {
-  it("offers only sign-in with the providers set up, and none of the guide", async () => {
+  it("offers only sign-in with the providers set up in one card, and none of the guide", async () => {
     const response = await send(withGitHubSignIn(createFakeEnv()), "/");
     const html = await response.text();
 
     expect(response.status).toBe(200);
-    expect(html).toContain("Sign in with GitHub");
-    expect(html).not.toContain("Sign in with Google");
-    for (const detail of ["/mcp", "claude mcp add", "Add custom connector", "last saved or updated", "Instructions in use", "wishbox save", "GITHUB_CLIENT"]) expect(html).not.toContain(detail);
+    expect(html).toContain("<h1>Sign in</h1>");
+    expect(html).toContain('<form method="post" action="/auth/github/sign-in"><button class="button provider">');
+    expect(html).toContain("Continue with GitHub");
+    expect(html).not.toContain("Continue with Google");
+    expect(html).toContain("Not on the list? Ask the owner of this wishbox to add your email.");
+    expect(html).not.toContain("<script");
+    for (const detail of ["/mcp", "claude mcp add", "Add custom connector", "last saved", "Instructions the AI gets", "wishbox save", "GITHUB_CLIENT", "/auth/sign-out"]) expect(html).not.toContain(detail);
   });
 
   it("offers Google alone, or both, as set up", async () => {
     const googleOnly = await (await send(withGoogleSignIn(createFakeEnv()), "/")).text();
     const both = await (await send(withGoogleSignIn(withGitHubSignIn(createFakeEnv())), "/")).text();
 
-    expect(googleOnly).toContain("Sign in with Google");
-    expect(googleOnly).not.toContain("Sign in with GitHub");
-    expect(both).toContain("Sign in with GitHub");
-    expect(both).toContain("Sign in with Google");
+    expect(googleOnly).toContain("Continue with Google");
+    expect(googleOnly).not.toContain("Continue with GitHub");
+    expect(both).toContain("Continue with GitHub");
+    expect(both).toContain("Continue with Google");
   });
 });
 
@@ -224,17 +294,20 @@ describe("signing in to the page", () => {
     expect(toProvider.headers.getSetCookie().join()).toMatch(/HttpOnly; Secure; SameSite=Lax/);
   });
 
-  it("signs an allowed GitHub email in with a 7-day HttpOnly cookie and shows the guide with who is signed in", async () => {
+  it("signs an allowed GitHub email in with a 7-day HttpOnly cookie and lands on Notes, the root page sending it there too", async () => {
     const env = withGitHubSignIn(createFakeEnv());
 
     const { callback, jar } = await signInToPage(env, network, { provider: "github", email: "Owner@Example.com" });
-    const html = await viewPage(env, jar);
+    const root = await send(env, "/", { headers: { cookie: jar.header() } });
+    const html = await (await send(env, callback.headers.get("location")!, { headers: { cookie: jar.header() } })).text();
 
     expect(callback.status).toBe(302);
-    expect(callback.headers.get("location")).toBe("/");
+    expect(callback.headers.get("location")).toBe("/memories");
     expect(callback.headers.getSetCookie().join()).toMatch(/Max-Age=604800; Path=\/; HttpOnly; Secure; SameSite=Lax/);
-    expect(html).toContain(`claude mcp add --transport http wishbox ${ORIGIN}/mcp`);
-    expect(html).toContain("Signed in as owner@example.com");
+    expect(root.status).toBe(302);
+    expect(root.headers.get("location")).toBe("/memories");
+    expect(html).toContain("<h1>Notes</h1>");
+    expect(html).toContain('<span class="email">owner@example.com</span>');
     expect(html).toContain("Sign out");
     expect(html).not.toContain("gh-secret");
   });
@@ -244,7 +317,7 @@ describe("signing in to the page", () => {
 
     const { jar } = await signInToPage(env, network, { provider: "google", email: "owner@example.com" });
 
-    expect(await viewPage(env, jar)).toContain("Signed in as owner@example.com");
+    expect(await isSignedIn(env, jar)).toBe(true);
   });
 
   it("refuses an email not on the list and an unverified one, leaving the browser signed out", async () => {
@@ -257,8 +330,8 @@ describe("signing in to the page", () => {
     expect(await stranger.callback.text()).toContain("This email isn&#39;t allowed");
     expect(unverified.callback.status).toBe(403);
     expect(await unverified.callback.text()).toContain("This email isn&#39;t verified");
-    expect(await viewPage(env, stranger.jar)).not.toContain("claude mcp add");
-    expect(await viewPage(env, unverified.jar)).not.toContain("claude mcp add");
+    expect(await isSignedIn(env, stranger.jar)).toBe(false);
+    expect(await isSignedIn(env, unverified.jar)).toBe(false);
   });
 
   it("uses each page sign-in state once", async () => {
@@ -315,7 +388,7 @@ describe("the page session", () => {
     const forgedPayload = btoa(JSON.stringify({ email: "owner@example.com", expiresAt: Date.now() + 1e12 })).replace(/=+$/, "");
 
     for (const value of [`${forgedPayload}.${signature}`, `${payload}.${signature.slice(0, -2)}AA`, payload, "nonsense"]) {
-      expect(await (await send(env, "/", { headers: { cookie: `wishbox_session=${value}` } })).text()).not.toContain("claude mcp add");
+      expect(await (await send(env, "/", { headers: { cookie: `wishbox_session=${value}` } })).text()).toContain("Continue with GitHub");
     }
   });
 
@@ -326,7 +399,7 @@ describe("the page session", () => {
 
     vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60 * 1000 + 60_000);
 
-    expect(await viewPage(env, jar)).toContain("Sign in with GitHub");
+    expect(await viewPage(env, jar)).toContain("Continue with GitHub");
   });
 
   it("signs out an email removed from the list on its next view", async () => {
@@ -335,9 +408,7 @@ describe("the page session", () => {
 
     env.ALLOWED_EMAILS = "someone@example.com";
 
-    const html = await viewPage(env, jar);
-    expect(html).toContain("Sign in with GitHub");
-    expect(html).not.toContain("claude mcp add");
+    expect(await viewPage(env, jar)).toContain("Continue with GitHub");
   });
 
   it("signs out with the page's form, clearing the cookie", async () => {
@@ -349,7 +420,7 @@ describe("the page session", () => {
 
     expect(signOut.status).toBe(303);
     expect(signOut.headers.get("location")).toBe("/");
-    expect(await viewPage(env, jar)).toContain("Sign in with GitHub");
+    expect(await viewPage(env, jar)).toContain("Continue with GitHub");
   });
 
   it("refuses a sign-out posted from another site", async () => {
@@ -360,7 +431,7 @@ describe("the page session", () => {
     jar.keep(signOut);
 
     expect(signOut.status).toBe(403);
-    expect(await viewPage(env, jar)).toContain("Signed in as owner@example.com");
+    expect(await isSignedIn(env, jar)).toBe(true);
   });
 });
 
