@@ -10,7 +10,7 @@ import { getCookie } from "hono/cookie";
 import { readSessionEmail, SESSION_COOKIE } from "../auth/page-session";
 import type { Env } from "../env";
 import { MemoryError } from "../memories/memory-error";
-import { parseMemoryId, readMemory, saveMemory, searchMemories, updateMemory, type Memory, type MemoryId } from "../memories/memory-store";
+import { deleteMemory, parseMemoryId, readMemory, saveMemory, searchMemories, updateMemory, type Memory, type MemoryId } from "../memories/memory-store";
 import type { AppEnv } from "./app-env";
 import { escapeHtml, renderPage } from "./pages";
 import { requireSameOrigin } from "./same-origin";
@@ -41,7 +41,7 @@ const PAGE_COUNT = 20;
 const HEADING_LENGTH = 100;
 
 /** The notices a redirect may ask the list to show, by the code in its address, so the address can't put its own text on the page. */
-const NOTICES = { added: "Note saved.", updated: "Note updated." } as const;
+const NOTICES = { added: "Note saved.", updated: "Note updated.", deleted: "Note deleted." } as const;
 type NoticeCode = keyof typeof NOTICES;
 
 memoriesRoutes.get("/", (c) => {
@@ -86,14 +86,41 @@ memoriesRoutes.post("/:id/edit", requireSameOrigin(), async (c) => {
   return c.redirect(buildListUrl(view, "updated"), 303);
 });
 
+memoriesRoutes.get("/:id/delete", async (c) => {
+  const view = readView(c.req.query());
+  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
+  if (memory instanceof Response) return memory;
+  return renderMemoriesPage(
+    c.get("email"),
+    `<p>Delete &ldquo;<strong>${escapeHtml(readHeading(memory.text))}</strong>&rdquo;? This can't be undone.</p>
+<form method="post" action="/memories/${memory.id}/delete">${renderViewInputs(view)}<p><button>Delete</button> <a href="${escapeHtml(buildListUrl(view))}">Cancel</a></p></form>`,
+  );
+});
+
+memoriesRoutes.post("/:id/delete", requireSameOrigin(), async (c) => {
+  const view = readView(await c.req.parseBody());
+  try {
+    await deleteMemory(c.env, c.get("email"), parseMemoryId(c.req.param("id")));
+  } catch (error) {
+    if (!(error instanceof MemoryError)) throw error;
+    return renderMissingPage(c.get("email"), error, view);
+  }
+  return c.redirect(buildListUrl(view, "deleted"), 303);
+});
+
 /** The signed-in email's unexpired note with the id in this path, or the page saying the wishbox has none. */
 async function readMemoryOrPage(env: Env, email: string, idText: string, view: ListView): Promise<Memory | Response> {
   try {
     return await readMemory(env, email, parseMemoryId(idText));
   } catch (error) {
     if (!(error instanceof MemoryError)) throw error;
-    return renderMemoriesPage(email, `<p><a href="${escapeHtml(buildListUrl(view))}">Back to the list</a></p>`, { notice: error.message, status: 404 });
+    return renderMissingPage(email, error, view);
   }
+}
+
+/** The page saying the wishbox has no such note, worded as the store refused, with the way back to the list. */
+function renderMissingPage(email: string, error: MemoryError, view: ListView): Response {
+  return renderMemoriesPage(email, `<p><a href="${escapeHtml(buildListUrl(view))}">Back to the list</a></p>`, { notice: error.message, status: 404 });
 }
 
 /** The form editing a note's text, with Cancel back to the list as it was. */
@@ -173,13 +200,13 @@ export interface ListOptions extends PageOptions {
   addText?: string;
 }
 
-/** One note: its heading and when it was last saved, opening to its full text and its Edit link, which keeps the view. */
+/** One note: its heading and when it was last saved, opening to its full text and its Edit and Delete links, which keep the view. */
 function renderMemory(memory: Memory, view: ListView, now: number): string {
   const viewQuery = escapeHtml(buildViewQuery(view));
   const savedAt = Date.parse(memory.savedAt);
   return `<details><summary><strong>${escapeHtml(readHeading(memory.text))}</strong> · ${describeAge(now - savedAt)} (<time datetime="${memory.savedAt}">${memory.savedAt.slice(0, 16).replace("T", " ")} UTC</time>)</summary>
 <pre style="white-space:pre-wrap">${escapeHtml(memory.text)}</pre>
-<p><a href="/memories/${memory.id}/edit${viewQuery}">Edit</a></p>
+<p><a href="/memories/${memory.id}/edit${viewQuery}">Edit</a> · <a href="/memories/${memory.id}/delete${viewQuery}">Delete</a></p>
 </details>`;
 }
 

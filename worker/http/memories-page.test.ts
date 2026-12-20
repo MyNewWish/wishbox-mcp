@@ -413,3 +413,61 @@ describe("editing a note", () => {
     expect(readHeadings(await (await view(jar)).text())).toEqual(["Keep me"]);
   });
 });
+
+describe("deleting a note", () => {
+  it("asks first on a page naming the note's first line, with Cancel back to the same list", async () => {
+    const [id] = await saveEach(await connect(), ["\n<Deploy> steps\nmore"]);
+    const jar = await signIn();
+
+    const list = await (await view(jar, "/memories?keywords=deploy")).text();
+    const html = await (await view(jar, `/memories/${id}/delete?keywords=deploy`)).text();
+
+    expect(list).toContain(`<a href="/memories/${id}/delete?keywords=deploy">Delete</a>`);
+    expect(html).toContain("&lt;Deploy&gt; steps");
+    expect(html).toContain("This can't be undone.");
+    expect(html).toContain(`<form method="post" action="/memories/${id}/delete">`);
+    expect(html).toContain('<a href="/memories?keywords=deploy">Cancel</a>');
+    expect(readHeadings(await (await view(jar)).text())).toEqual(["&lt;Deploy&gt; steps"]);
+  });
+
+  it("deletes for good once confirmed, going back to the list with a notice, and MCP no longer finds it", async () => {
+    const [id] = await saveEach(await connect(), ["Gone soon", "Stays"]);
+    const jar = await signIn();
+
+    const response = await post(jar, `/memories/${id}/delete`, { keywords: "s", offset: "0" });
+    const html = await (await view(jar, response.headers.get("location")!)).text();
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/memories?keywords=s&notice=deleted");
+    expect(readHeadings(html)).toEqual(["Stays"]);
+    expect(html).toContain('<p role="status"><strong>Note deleted.</strong></p>');
+    expect(await searchTexts(await connect(), ["Gone"])).toEqual([]);
+  });
+
+  it("answers another email's, a missing and a malformed id alike", async () => {
+    const [othersId] = await saveEach(await connect("other@example.com"), ["Other's note"]);
+    const jar = await signIn();
+
+    for (const id of [othersId, "m_zzzzzzzz", "nope"]) {
+      const page = await view(jar, `/memories/${id}/delete`);
+      const posted = await post(jar, `/memories/${id}/delete`, {});
+      expect(page.status).toBe(404);
+      expect(await page.text()).toContain("Nothing in the wishbox has that id.");
+      expect(posted.status).toBe(404);
+      expect(await posted.text()).toContain("Nothing in the wishbox has that id.");
+    }
+    expect(await searchTexts(await connect("other@example.com"), ["note"])).toEqual(["Other's note"]);
+  });
+
+  it("refuses a post from another site or signed out, deleting nothing", async () => {
+    const [id] = await saveEach(await connect(), ["Keep me"]);
+    const jar = await signIn();
+
+    const crossSite = await post(jar, `/memories/${id}/delete`, {}, "https://evil.example");
+    const signedOut = await post(new CookieJar(), `/memories/${id}/delete`, {});
+
+    expect(crossSite.status).toBe(403);
+    expect(signedOut.status).toBe(403);
+    expect(readHeadings(await (await view(jar)).text())).toEqual(["Keep me"]);
+  });
+});
