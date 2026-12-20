@@ -25,7 +25,8 @@ const PASTE_IN_LINE = "When my message starts with `wishbox`, use the wishbox MC
 /** The page for this request's origin, as `signedInEmail` (an allowed email, or null when signed out) sees it. */
 export async function renderHomePage(env: Env, origin: string, signedInEmail: string | null): Promise<Response> {
   const providers = listSignInProviders(env);
-  const isSetUp = providers.length > 0;
+  // Both steps of the checklist: someone allowed in, and a way to sign in.
+  const isSetUp = providers.length > 0 && Boolean(env.ALLOWED_EMAILS?.trim());
   const content = !isSetUp ? renderSetupChecklist(env, origin) : signedInEmail ? renderConnectGuide(env, origin, signedInEmail) : renderSignIn(providers);
   const body = content + `<script>${COPY_SCRIPT}</script>`;
   const scriptHash = await hashScript(COPY_SCRIPT);
@@ -37,8 +38,15 @@ export async function renderHomePage(env: Env, origin: string, signedInEmail: st
 function renderSetupChecklist(env: Env, origin: string): string {
   const githubCallbackUrl = buildCallbackUrl(origin, "github");
   const googleCallbackUrl = buildCallbackUrl(origin, "google");
-  return `<p>wishbox is deployed. Nobody can sign in until a sign-in provider is set up.</p>
-<h2>1. Make a GitHub OAuth app</h2>
+  return `<p>wishbox is deployed. Two steps before anyone can use it. Add each value in the Cloudflare dashboard: Workers &amp; Pages, this Worker, Settings, Variables and Secrets, then reload this page.</p>
+<h2>Step 1: Who can use wishbox</h2>
+<p>Add <code>ALLOWED_EMAILS</code>: the emails that can use wishbox, separated by commas, for example <code>you@example.com,partner@example.com</code>.</p>
+<ul>
+${renderStatus("ALLOWED_EMAILS", env.ALLOWED_EMAILS)}
+</ul>
+<h2>Step 2: Sign-in with GitHub or Google</h2>
+<p>Set up one of them; both also works.</p>
+<h3>GitHub</h3>
 <p>Open <a href="https://github.com/settings/applications/new">GitHub's New OAuth App page</a> and fill in:</p>
 <ul>
 <li>Application name: <code>wishbox</code></li>
@@ -46,18 +54,14 @@ function renderSetupChecklist(env: Env, origin: string): string {
 <li>Authorization callback URL: ${renderCopyable("github-callback", githubCallbackUrl)}</li>
 <li>Leave Enable Device Flow unticked.</li>
 </ul>
-<p>Click Register application, then Generate a new client secret.</p>
-<h2>2. Add the secrets in Cloudflare</h2>
-<p>In the Cloudflare dashboard open Workers &amp; Pages, this Worker, Settings, Variables and Secrets. Click Add, choose the type Secret, and add the app's Client ID as <code>GITHUB_CLIENT_ID</code> and its client secret as <code>GITHUB_CLIENT_SECRET</code>. Then reload this page.</p>
+<p>Click Register application, then Generate a new client secret. Add the app's Client ID as <code>GITHUB_CLIENT_ID</code> and its client secret as <code>GITHUB_CLIENT_SECRET</code>, both of the type Secret.</p>
 <ul>
 ${renderStatus("GITHUB_CLIENT_ID", env.GITHUB_CLIENT_ID)}
 ${renderStatus("GITHUB_CLIENT_SECRET", env.GITHUB_CLIENT_SECRET)}
-${renderStatus("ALLOWED_EMAILS", env.ALLOWED_EMAILS)}
 </ul>
-<p><code>ALLOWED_EMAILS</code> is a secret in the same place: the emails that may sign in, separated by commas.</p>
-<h2>Optional: Google sign-in</h2>
+<h3>Google</h3>
 <p>In the <a href="https://console.cloud.google.com/apis/credentials">Google Cloud console</a>, create an OAuth client ID of type Web application with this authorized redirect URI: ${renderCopyable("google-callback", googleCallbackUrl)}</p>
-<p>Add its client ID and secret as the secrets <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>.</p>
+<p>Add its client ID as <code>GOOGLE_CLIENT_ID</code> and its client secret as <code>GOOGLE_CLIENT_SECRET</code>, both of the type Secret.</p>
 <ul>
 ${renderStatus("GOOGLE_CLIENT_ID", env.GOOGLE_CLIENT_ID)}
 ${renderStatus("GOOGLE_CLIENT_SECRET", env.GOOGLE_CLIENT_SECRET)}

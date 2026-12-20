@@ -8,16 +8,16 @@ Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, an
 
 Click the button and sign in to Cloudflare and GitHub. The form asks for two values:
 
-- `ALLOWED_EMAILS`: the emails allowed in, comma-separated. It's stored as a secret, so it never appears in your copy of the repository.
+- `ALLOWED_EMAILS`: the emails that can use wishbox, separated by commas, for example `you@example.com,partner@example.com`.
 - `RETENTION_DAYS`: how many days a note is kept after it was last saved or updated, 1 to 365 (default 30).
 
 Leave the build command empty and the deploy command as it is: wrangler builds wishbox while deploying.
 
 Cloudflare copies the repository to your GitHub account (a new repository, not a fork), creates the database, the key-value store and the daily cleanup, and deploys. You can change them later in the Cloudflare dashboard: Workers & Pages, wishbox, Settings, Variables and Secrets.
 
-## 2. Set up GitHub sign-in
+## 2. Set up sign-in
 
-Open your Worker's URL (`https://wishbox.<your-subdomain>.workers.dev`). Until sign-in is set up, the page walks you through it: create a GitHub OAuth app with the callback URL it shows, then add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as secrets in the dashboard. Google sign-in is optional, the same way.
+Open your Worker's URL (`https://wishbox.<your-subdomain>.workers.dev`). Until setup is done, the page walks you through two steps: first `ALLOWED_EMAILS`, if it isn't set yet; then sign-in with GitHub or Google, either one. For GitHub, create an OAuth app with the callback URL the page shows and add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the dashboard; Google works the same way with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 ## 3. Connect your clients
 

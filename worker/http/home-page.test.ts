@@ -74,10 +74,22 @@ describe("the page before sign-in is set up", () => {
     expect(html).toMatch(/ALLOWED_EMAILS<\/code>: missing/);
   });
 
-  it("lists Google's callback URL and secrets as optional", async () => {
+  it("asks for ALLOWED_EMAILS first, with an example, and keeps the checklist until it's set", async () => {
+    const env = Object.assign(createFakeEnv(), { GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret", ALLOWED_EMAILS: "" });
+
+    const html = await (await send(env, "/")).text();
+
+    expect(html.indexOf("Step 1: Who can use wishbox")).toBeGreaterThan(-1);
+    expect(html.indexOf("Step 1")).toBeLessThan(html.indexOf("Step 2"));
+    expect(html).toContain("you@example.com,partner@example.com");
+    expect(html).toMatch(/ALLOWED_EMAILS<\/code>: missing/);
+    expect(html).not.toContain("Sign in with GitHub");
+  });
+
+  it("lists Google's callback URL and secrets as the other sign-in choice", async () => {
     const html = await (await send(createFakeEnv(), "/")).text();
 
-    expect(html).toContain("Optional: Google sign-in");
+    expect(html).toContain("Step 2: Sign-in with GitHub or Google");
     expect(html).toContain(`${ORIGIN}/auth/google/callback`);
     expect(html).toMatch(/GOOGLE_CLIENT_SECRET<\/code>: missing/);
   });
