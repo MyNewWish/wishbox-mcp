@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The Memories page, as a signed-in browser sees it: recent notes, search and Older.
+// The Memories page, as a signed-in browser sees it: recent notes, search, Older, and adding, editing and deleting notes.
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
@@ -39,12 +39,30 @@ async function connect(email = "owner@example.com"): Promise<Client> {
   return connectMcp(env, accessToken!);
 }
 
-/** Saves each text through MCP in turn, a minute apart, so the last is the newest. */
-async function saveEach(client: Client, texts: string[]): Promise<void> {
+/** Saves each text through MCP in turn, a minute apart, so the last is the newest; their ids in saving order. */
+async function saveEach(client: Client, texts: string[]): Promise<string[]> {
+  const ids: string[] = [];
   for (const text of texts) {
-    await client.callTool({ name: "wishbox_save", arguments: { text } });
+    const result = (await client.callTool({ name: "wishbox_save", arguments: { text } })) as { content: { text: string }[] };
+    ids.push((JSON.parse(result.content[0]!.text) as { id: string }).id);
     vi.setSystemTime(Date.now() + 60_000);
   }
+  return ids;
+}
+
+/** The texts wishbox_search answers through MCP for these keywords, best match first. */
+async function searchTexts(client: Client, keywords: string[]): Promise<string[]> {
+  const result = (await client.callTool({ name: "wishbox_search", arguments: { keywords } })) as { content: { text: string }[] };
+  return (JSON.parse(result.content[0]!.text) as { items: { text: string }[] }).items.map((m) => m.text);
+}
+
+/** Posts this form as the browser, from wishbox's own page unless another origin is given. */
+function post(jar: CookieJar, path: string, fields: Record<string, string>, origin = ORIGIN): Promise<Response> {
+  return send(env, path, {
+    method: "POST",
+    headers: { origin, cookie: jar.header(), "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields),
+  });
 }
 
 /** The headings the page lists, in order. */
@@ -204,6 +222,14 @@ describe("the search box", () => {
     expect(html).toMatch(/<form method="get" action="\/memories">.*name="keywords" value="deploy,wrangler  部署"/s);
   });
 
+  it("also splits keywords on the Chinese commas ， and 、", async () => {
+    await saveEach(await connect(), ["关于部署", "关于猫", "关于狗", "其他"]);
+
+    const html = await (await view(await signIn(), `/memories?${new URLSearchParams({ keywords: "部署，猫、狗" })}`)).text();
+
+    expect(readHeadings(html)).toEqual(["关于狗", "关于猫", "关于部署"]);
+  });
+
   it("shows the newest for empty keywords, and says when nothing matches", async () => {
     await saveEach(await connect(), ["First", "Second"]);
     const jar = await signIn();
@@ -237,5 +263,68 @@ describe("the search box", () => {
     expect(response.status).toBe(400);
     expect(html).toContain("At most 20 keywords.");
     expect(html).toContain('value="&quot;k0&quot;');
+  });
+});
+
+describe("adding a note", () => {
+  it("saves the text, then goes back to the list with the new note first and a notice", async () => {
+    await saveEach(await connect(), ["Older note"]);
+    const jar = await signIn();
+
+    const response = await post(jar, "/memories", { text: "New note\nwith detail" });
+    const location = response.headers.get("location")!;
+    const html = await (await view(jar, location)).text();
+
+    expect(response.status).toBe(303);
+    expect(readHeadings(html)).toEqual(["New note", "Older note"]);
+    expect(html).toContain('<p role="status"><strong>Note saved.</strong></p>');
+  });
+
+  it("keeps the keywords the list was showing", async () => {
+    const response = await post(await signIn(), "/memories", { text: "deploy note", keywords: "deploy", offset: "20" });
+
+    expect(response.headers.get("location")).toBe("/memories?keywords=deploy&notice=added");
+  });
+
+  it("shows only the notices it knows, never text from the address", async () => {
+    const html = await (await view(await signIn(), "/memories?notice=%3Cb%3Ehi")).text();
+
+    expect(html).not.toContain('role="status"');
+  });
+
+  it("refuses empty or too long text with the reason, keeping what was typed", async () => {
+    const jar = await signIn();
+
+    const empty = await post(jar, "/memories", { text: "  \n " });
+    const long = await post(jar, "/memories", { text: `<b>${"x".repeat(10 * 1024)}` });
+    const longHtml = await long.text();
+
+    expect(empty.status).toBe(400);
+    expect(await empty.text()).toContain("The text is empty.");
+    expect(long.status).toBe(400);
+    expect(longHtml).toContain("The text is over the 10 KB limit (10240 bytes).");
+    expect(longHtml).toContain(`&lt;b&gt;${"x".repeat(10 * 1024)}</textarea>`);
+    expect(readHeadings(await (await view(jar)).text())).toEqual([]);
+  });
+
+  it("refuses a post from another site and saves nothing", async () => {
+    const jar = await signIn();
+
+    const response = await post(jar, "/memories", { text: "Sneaky" }, "https://evil.example");
+
+    expect(response.status).toBe(403);
+    expect(readHeadings(await (await view(jar)).text())).toEqual([]);
+  });
+
+  it("refuses a post signed out", async () => {
+    const response = await post(new CookieJar(), "/memories", { text: "Sneaky" });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("is found by wishbox_search through MCP", async () => {
+    await post(await signIn(), "/memories", { text: "Added on the page" });
+
+    expect(await searchTexts(await connect(), ["page"])).toEqual(["Added on the page"]);
   });
 });

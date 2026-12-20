@@ -10,9 +10,10 @@ import { getCookie } from "hono/cookie";
 import { readSessionEmail, SESSION_COOKIE } from "../auth/page-session";
 import type { Env } from "../env";
 import { MemoryError } from "../memories/memory-error";
-import { searchMemories, type Memory } from "../memories/memory-store";
+import { saveMemory, searchMemories, type Memory } from "../memories/memory-store";
 import type { AppEnv } from "./app-env";
 import { escapeHtml, renderPage } from "./pages";
+import { requireSameOrigin } from "./same-origin";
 
 /** The Memories routes' types: the bindings, and the signed-in email every route can read. */
 export interface MemoriesEnv extends AppEnv {
@@ -39,10 +40,28 @@ const PAGE_COUNT = 20;
 /** The most characters of a note's first line shown as its heading. */
 const HEADING_LENGTH = 100;
 
+/** The notices a redirect may ask the list to show, by the code in its address, so the address can't put its own text on the page. */
+const NOTICES = { added: "Note saved." } as const;
+type NoticeCode = keyof typeof NOTICES;
+
 memoriesRoutes.get("/", (c) => {
-  const offsetText = c.req.query("offset") ?? "";
-  const view = { keywordsText: c.req.query("keywords") ?? "", offset: /^\d{1,9}$/.test(offsetText) ? Number(offsetText) : 0 };
-  return renderMemoryList(c.env, c.get("email"), view);
+  const code = c.req.query("notice") ?? "";
+  const notice = Object.hasOwn(NOTICES, code) ? NOTICES[code as NoticeCode] : undefined;
+  return renderMemoryList(c.env, c.get("email"), readView(c.req.query()), { notice });
+});
+
+memoriesRoutes.post("/", requireSameOrigin(), async (c) => {
+  const form = await c.req.parseBody();
+  const text = String(form.text ?? "");
+  // A new note is the newest, so the list goes back to its first page.
+  const view = { ...readView(form), offset: 0 };
+  try {
+    await saveMemory(c.env, c.get("email"), text);
+  } catch (error) {
+    if (!(error instanceof MemoryError)) throw error;
+    return renderMemoryList(c.env, c.get("email"), view, { notice: error.message, status: 400, addText: text });
+  }
+  return c.redirect(buildListUrl(view, "added"), 303);
 });
 
 /** Which part of the list a browser is looking at, kept in its address: the keywords as typed and how many notes to skip. */
@@ -51,19 +70,37 @@ export interface ListView {
   offset: number;
 }
 
-/** The address of this part of the list, leaving out what is empty. */
-export function buildListUrl(view: ListView): string {
+/** The view in these query or form values; an offset that isn't a whole number is 0. */
+function readView(values: Record<string, unknown>): ListView {
+  const offsetText = String(values.offset ?? "");
+  return { keywordsText: String(values.keywords ?? ""), offset: /^\d{1,9}$/.test(offsetText) ? Number(offsetText) : 0 };
+}
+
+/** The address of this part of the list, leaving out what is empty, with the notice to show there if any. */
+export function buildListUrl(view: ListView, notice?: NoticeCode): string {
   const query = new URLSearchParams();
   if (view.keywordsText) query.set("keywords", view.keywordsText);
   if (view.offset) query.set("offset", String(view.offset));
+  if (notice) query.set("notice", notice);
   return query.size ? `/memories?${query}` : "/memories";
 }
 
+/** Hidden inputs carrying the view through a form post, so the answer goes back to the same list. */
+function renderViewInputs(view: ListView): string {
+  return `<input type="hidden" name="keywords" value="${escapeHtml(view.keywordsText)}"><input type="hidden" name="offset" value="${view.offset}">`;
+}
+
+/** A text box for a note's text; the newline after the tag keeps a leading newline of the text, which HTML drops. */
+function renderTextArea(text: string): string {
+  return `<textarea name="text" rows="6" cols="80" aria-label="Note text">\n${escapeHtml(text)}</textarea>`;
+}
+
 /** The list page for this view: the search box, then the newest notes or the best matches, a page at a time. */
-export async function renderMemoryList(env: Env, email: string, view: ListView, options: PageOptions = {}): Promise<Response> {
-  const searchForm = `<form method="get" action="/memories"><p><input type="search" name="keywords" value="${escapeHtml(view.keywordsText)}" aria-label="Keywords, separated by spaces or commas"> <button>Search</button></p></form>`;
-  // Keywords are split like `wishbox search`'s list: on spaces and commas.
-  const keywords = view.keywordsText.split(/[\s,]+/).filter(Boolean);
+export async function renderMemoryList(env: Env, email: string, view: ListView, options: ListOptions = {}): Promise<Response> {
+  const addForm = `<form method="post" action="/memories">${renderViewInputs(view)}<p>${renderTextArea(options.addText ?? "")}</p><p><button>Save note</button></p></form>`;
+  const searchForm = `${addForm}\n<form method="get" action="/memories"><p><input type="search" name="keywords" value="${escapeHtml(view.keywordsText)}" aria-label="Keywords, separated by spaces or commas"> <button>Search</button></p></form>`;
+  // Keywords are split like `wishbox search`'s list: on spaces and commas, Chinese ones included.
+  const keywords = view.keywordsText.split(/[\s,，、]+/).filter(Boolean);
   let items: Memory[];
   try {
     // shortcut: an offset shifts by one when a note is saved between pages; a (score, saved_at, id) cursor would not, if that ever matters.
@@ -83,6 +120,11 @@ export async function renderMemoryList(env: Env, email: string, view: ListView, 
 export interface PageOptions {
   notice?: string;
   status?: number;
+}
+
+/** The list page's options: also the text to put back in the add form after a refusal. */
+export interface ListOptions extends PageOptions {
+  addText?: string;
 }
 
 /** One note: its heading and when it was last saved, opening to its full text. Edit and delete go after the text. */
