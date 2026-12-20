@@ -8,12 +8,12 @@ Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, an
 
 Click the button and sign in to Cloudflare and GitHub. The form asks for two values:
 
-- `ALLOWED_EMAILS`: the emails allowed in, comma-separated.
+- `ALLOWED_EMAILS`: the emails allowed in, comma-separated. It's stored as a secret, so it never appears in your copy of the repository.
 - `RETENTION_DAYS`: how many days a note is kept after it was last saved or updated, 1 to 365 (default 30).
 
 Leave the build command empty and the deploy command as it is: wrangler builds wishbox while deploying.
 
-Cloudflare copies the repository to your GitHub account, creates the database, the key-value store and the daily cleanup, and deploys. You can change them later in the Cloudflare dashboard: Workers & Pages, wishbox, Settings, Variables and Secrets.
+Cloudflare copies the repository to your GitHub account (a new repository, not a fork), creates the database, the key-value store and the daily cleanup, and deploys. You can change them later in the Cloudflare dashboard: Workers & Pages, wishbox, Settings, Variables and Secrets.
 
 ## 2. Set up GitHub sign-in
 

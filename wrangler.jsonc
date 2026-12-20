@@ -16,9 +16,9 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   // The daily job that deletes expired memories, at 03:00 UTC.
   "triggers": { "crons": ["0 3 * * *"] },
+  // ALLOWED_EMAILS is a secret, asked for by the Deploy form (.dev.vars.example), so no deploy writes or clears it.
   // GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET (and optionally GOOGLE_*) are secrets added in the dashboard after deploying.
   "vars": {
-    "ALLOWED_EMAILS": "",
     "RETENTION_DAYS": "30"
   }
 }

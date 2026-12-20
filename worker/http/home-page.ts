@@ -54,7 +54,7 @@ ${renderStatus("GITHUB_CLIENT_ID", env.GITHUB_CLIENT_ID)}
 ${renderStatus("GITHUB_CLIENT_SECRET", env.GITHUB_CLIENT_SECRET)}
 ${renderStatus("ALLOWED_EMAILS", env.ALLOWED_EMAILS)}
 </ul>
-<p><code>ALLOWED_EMAILS</code> is a plain variable in the same place: the emails that may sign in, separated by commas.</p>
+<p><code>ALLOWED_EMAILS</code> is a secret in the same place: the emails that may sign in, separated by commas.</p>
 <h2>Optional: Google sign-in</h2>
 <p>In the <a href="https://console.cloud.google.com/apis/credentials">Google Cloud console</a>, create an OAuth client ID of type Web application with this authorized redirect URI: ${renderCopyable("google-callback", googleCallbackUrl)}</p>
 <p>Add its client ID and secret as the secrets <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>.</p>

@@ -1,0 +1,12 @@
+# Copy to .dev.vars for `wrangler dev` and fill in the values.
+# The Deploy to Cloudflare button asks for each uncommented line below as a secret.
+
+# The emails allowed to sign in, comma-separated.
+ALLOWED_EMAILS="you@example.com"
+
+# Added after the first deploy, in the dashboard (Workers & Pages › wishbox › Settings › Variables and Secrets);
+# your wishbox's page shows the callback URL to use.
+# GITHUB_CLIENT_ID=""
+# GITHUB_CLIENT_SECRET=""
+# GOOGLE_CLIENT_ID=""
+# GOOGLE_CLIENT_SECRET=""

@@ -15,7 +15,7 @@ export interface Env {
   /** Set by workers-oauth-provider on requests it hands to the app: the MCP authorisation helpers. */
   OAUTH_PROVIDER?: OAuthHelpers;
 
-  /** Comma-separated emails that may use wishbox, compared lowercase. Read on every call. */
+  /** A secret: comma-separated emails that may use wishbox, compared lowercase. Read on every call; unset reads as nobody. */
   ALLOWED_EMAILS: string;
   /** How many days a memory is kept after it was last saved or updated: 1 to 365. */
   RETENTION_DAYS: string;
