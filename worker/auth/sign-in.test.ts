@@ -250,6 +250,21 @@ describe("every MCP call", () => {
     expect(response.headers.get("www-authenticate")).toContain(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
   });
 
+  it("refuses a made-up token and a real token with one character changed", async () => {
+    const env = withGitHubSignIn(createFakeEnv());
+    const { accessToken } = await connectClient(env, network, { provider: "github", email: "owner@example.com" });
+    const token = accessToken ?? "";
+    const tampered = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
+
+    const madeUp = await callMcp(env, "made-up-token");
+    const changed = await callMcp(env, tampered);
+    const real = await callMcp(env, token);
+
+    expect(madeUp.status).toBe(401);
+    expect(changed.status).toBe(401);
+    expect(real.status).toBe(200);
+  });
+
   it("refuses an email removed from the list on its very next call, and lets it back in when re-added", async () => {
     const env = withGitHubSignIn(createFakeEnv());
     env.ALLOWED_EMAILS = "owner@example.com,friend@example.com";
