@@ -30,6 +30,19 @@ async function viewSignedIn(env: Env): Promise<string> {
   return viewPage(env, jar);
 }
 
+describe("the page in any state", () => {
+  it("tells the browser not to keep it, so the back button can't show the guide after signing out", async () => {
+    const env = withGitHubSignIn(createFakeEnv());
+    const { jar } = await signInToPage(env, network, { provider: "github", email: "owner@example.com" });
+
+    const signedIn = await send(env, "/", { headers: { cookie: jar.header() } });
+    const setup = await send(createFakeEnv(), "/");
+
+    expect(signedIn.headers.get("cache-control")).toBe("no-store");
+    expect(setup.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
 describe("the page before sign-in is set up", () => {
   it("shows the GitHub callback URL built from the request's origin and each secret as missing", async () => {
     const response = await send(createFakeEnv(), "/");

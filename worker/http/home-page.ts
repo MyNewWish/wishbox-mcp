@@ -26,7 +26,8 @@ export async function renderHomePage(env: Env, origin: string, signedInEmail: st
   const content = !isSetUp ? renderSetupChecklist(env, origin) : signedInEmail ? renderConnectGuide(env, origin, signedInEmail) : renderSignIn(providers);
   const body = content + `<script>${COPY_SCRIPT}</script>`;
   const scriptHash = await hashScript(COPY_SCRIPT);
-  const headers = new Headers({ "Content-Security-Policy": `${SECURITY_HEADERS["Content-Security-Policy"]}; script-src '${scriptHash}'` });
+  // no-store: after signing out, the back button mustn't show the guide from the browser's cache.
+  const headers = new Headers({ "Content-Security-Policy": `${SECURITY_HEADERS["Content-Security-Policy"]}; script-src '${scriptHash}'`, "Cache-Control": "no-store" });
   return renderPage(isSetUp ? "wishbox" : "Set up wishbox", body, 200, headers);
 }
 
