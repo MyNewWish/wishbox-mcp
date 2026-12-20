@@ -4,10 +4,10 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Edit opens a pre-filled form; saving keeps the id, moves "saved" to now and restarts retention; redirects with a notice
-- [ ] A refusal keeps the edited text and shows the reason
-- [ ] Another email's, missing and expired ids answer "Nothing in the wishbox has that id."
-- [ ] Cross-site and signed-out posts are refused
-- [ ] MCP search finds the new text, not the old
+- [x] Edit opens a pre-filled form; saving keeps the id, moves "saved" to now and restarts retention; redirects with a notice
+- [x] A refusal keeps the edited text and shows the reason
+- [x] Another email's, missing and expired ids answer "Nothing in the wishbox has that id."
+- [x] Cross-site and signed-out posts are refused
+- [x] MCP search finds the new text, not the old

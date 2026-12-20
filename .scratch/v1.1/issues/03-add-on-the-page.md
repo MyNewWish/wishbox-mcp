@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A text form; success redirects to the list with the new note first and a short notice
-- [ ] A refusal (empty, over 10 KB) shows the reason, worded as in MCP, with the text kept
-- [ ] Cross-site and signed-out posts are refused
-- [ ] What's added is found by `wishbox_search` through MCP
+- [x] A text form; success redirects to the list with the new note first and a short notice
+- [x] A refusal (empty, over 10 KB) shows the reason, worded as in MCP, with the text kept
+- [x] Cross-site and signed-out posts are refused
+- [x] What's added is found by `wishbox_search` through MCP

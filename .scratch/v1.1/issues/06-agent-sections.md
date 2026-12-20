@@ -4,11 +4,11 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Disclosure sections (no JavaScript) for Claude Code; claude.ai and Claude Desktop; Codex; ChatGPT; Gemini CLI; Cursor; VS Code with GitHub Copilot; other MCP clients
-- [ ] Each snippet uses the real MCP URL and has a copy button
-- [ ] Each says how its sign-in starts and any plan or policy limit
-- [ ] Each gives the paste-in line, naming that agent's file (CLAUDE.md, AGENTS.md, GEMINI.md, Copilot's instructions file, claude.ai's instructions)
-- [ ] Cursor's sign-in and ChatGPT's plan limits re-checked against their docs; anything still unclear is worded as such
-- [ ] The five commands, the retention rule and the instructions in use are still shown
+- [x] Disclosure sections (no JavaScript) for Claude Code; claude.ai and Claude Desktop; Codex; ChatGPT; Gemini CLI; Cursor; VS Code with GitHub Copilot; other MCP clients
+- [x] Each snippet uses the real MCP URL and has a copy button
+- [x] Each says how its sign-in starts and any plan or policy limit
+- [x] Each gives the paste-in line, naming that agent's file (CLAUDE.md, AGENTS.md, GEMINI.md, Copilot's instructions file, claude.ai's instructions)
+- [x] Cursor's sign-in and ChatGPT's plan limits re-checked against their docs; anything still unclear is worded as such
+- [x] The five commands, the retention rule and the instructions in use are still shown

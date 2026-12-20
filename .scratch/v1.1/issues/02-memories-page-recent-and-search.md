@@ -4,12 +4,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The guide links to Memories; Memories links back, shows "Signed in as <email>" and Sign out
-- [ ] Signed out, Memories redirects to the root page; before setup it answers not set up yet; a removed email is signed out on the next visit
-- [ ] Newest 20 notes by savedAt with "Older"; each shows its first line and "3 days ago" with the exact UTC time; full text opens in place without JavaScript; no expiry shown
-- [ ] A search box: keywords split on spaces and commas, any-keyword matching as in MCP; empty shows newest; keywords kept in the address across Older, Back and reload
-- [ ] "Nothing saved yet" when empty
-- [ ] Notes saved through MCP appear; other emails' and expired notes never do
-- [ ] Every value escaped; no-store on every response; no script besides the hash-allowed copy script
+- [x] The guide links to Memories; Memories links back, shows "Signed in as <email>" and Sign out
+- [x] Signed out, Memories redirects to the root page; before setup it answers not set up yet; a removed email is signed out on the next visit
+- [x] Newest 20 notes by savedAt with "Older"; each shows its first line and "3 days ago" with the exact UTC time; full text opens in place without JavaScript; no expiry shown
+- [x] A search box: keywords split on spaces and commas, any-keyword matching as in MCP; empty shows newest; keywords kept in the address across Older, Back and reload
+- [x] "Nothing saved yet" when empty
+- [x] Notes saved through MCP appear; other emails' and expired notes never do
+- [x] Every value escaped; no-store on every response; no script besides the hash-allowed copy script

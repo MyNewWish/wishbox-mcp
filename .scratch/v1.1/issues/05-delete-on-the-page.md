@@ -4,10 +4,10 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Delete opens a confirmation page naming the note's first line: "This can't be undone." with Delete and Cancel
-- [ ] Cancel returns to the list as it was (keywords)
-- [ ] Confirming deletes and redirects with a notice; MCP no longer finds it
-- [ ] Another email's and missing ids answer "Nothing in the wishbox has that id."
-- [ ] Cross-site and signed-out posts are refused
+- [x] Delete opens a confirmation page naming the note's first line: "This can't be undone." with Delete and Cancel
+- [x] Cancel returns to the list as it was (keywords)
+- [x] Confirming deletes and redirects with a notice; MCP no longer finds it
+- [x] Another email's and missing ids answer "Nothing in the wishbox has that id."
+- [x] Cross-site and signed-out posts are refused

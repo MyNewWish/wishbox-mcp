@@ -4,16 +4,16 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `wishbox_save(text)` answers id and savedAt; title, tags and keep are no longer accepted
-- [ ] Save and update set savedAt = now and expiresAt = now + `RETENTION_DAYS`; no answer shows expiry
-- [ ] `wishbox_search(keywords?, limit?)`: no keywords → newest by savedAt, default 5; 1–20 keywords → notes containing any keyword (case-insensitive for ASCII, Chinese inside sentences, `%`/`_`/quotes literal), ranked by keywords matched then newest, default 10; max 50; each result exactly `{ id, savedAt, text }`
-- [ ] `wishbox_update(id, text)`: same text rules as save; answers id and savedAt; another email's, missing and expired ids answer "Nothing in the wishbox has that id."
-- [ ] `wishbox_list` removed; `wishbox_delete` unchanged
-- [ ] A new migration drops the full-text index table and the title and tags columns, keeping every note's id, owner, text, saved and expiry times; the code keeping the index in step is removed; released migrations untouched
-- [ ] Built-in instructions are the spec's one line; `WISHBOX_INSTRUCTIONS` still replaces them
-- [ ] Each tool description is one sentence starting "Only for `wishbox …`"; search's also asks the AI to expand requests into related keywords (synonyms, spellings, English and Chinese) and names the result fields; no tool text says "memory"
-- [ ] Five prompts: save, recent, search, update, delete
-- [ ] README and the guide's command list and retention rule match ("deleted `RETENTION_DAYS` days after last saved or updated")
-- [ ] Tests through the Worker boundary, including a v1 database upgraded with notes kept and searchable; `npm run check` passes
+- [x] `wishbox_save(text)` answers id and savedAt; title, tags and keep are no longer accepted
+- [x] Save and update set savedAt = now and expiresAt = now + `RETENTION_DAYS`; no answer shows expiry
+- [x] `wishbox_search(keywords?, limit?)`: no keywords → newest by savedAt, default 5; 1–20 keywords → notes containing any keyword (case-insensitive for ASCII, Chinese inside sentences, `%`/`_`/quotes literal), ranked by keywords matched then newest, default 10; max 50; each result exactly `{ id, savedAt, text }`
+- [x] `wishbox_update(id, text)`: same text rules as save; answers id and savedAt; another email's, missing and expired ids answer "Nothing in the wishbox has that id."
+- [x] `wishbox_list` removed; `wishbox_delete` unchanged
+- [x] A new migration drops the full-text index table and the title and tags columns, keeping every note's id, owner, text, saved and expiry times; the code keeping the index in step is removed; released migrations untouched
+- [x] Built-in instructions are the spec's one line; `WISHBOX_INSTRUCTIONS` still replaces them
+- [x] Each tool description is one sentence starting "Only for `wishbox …`"; search's also asks the AI to expand requests into related keywords (synonyms, spellings, English and Chinese) and names the result fields; no tool text says "memory"
+- [x] Five prompts: save, recent, search, update, delete
+- [x] README and the guide's command list and retention rule match ("deleted `RETENTION_DAYS` days after last saved or updated")
+- [x] Tests through the Worker boundary, including a v1 database upgraded with notes kept and searchable; `npm run check` passes
