@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
+
+// The Memories page, as a signed-in browser sees it: recent notes, search and Older.
+import type { Client } from "@modelcontextprotocol/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
+import { connectClient, connectMcp, CookieJar, ORIGIN, send, signInToPage, withGitHubSignIn } from "../testing/sign-in";
+
+const NOW = Date.parse("2026-12-19T10:00:00.000Z");
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let network: FakeNetwork;
+let env: FakeEnv;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  network = createFakeNetwork();
+  vi.stubGlobal("fetch", network.fetch);
+  env = withGitHubSignIn(createFakeEnv());
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** A browser signed in to the page as this email (added to the allowlist). */
+async function signIn(email = "owner@example.com"): Promise<CookieJar> {
+  if (!env.ALLOWED_EMAILS.toLowerCase().includes(email)) env.ALLOWED_EMAILS += `,${email}`;
+  return (await signInToPage(env, network, { provider: "github", email })).jar;
+}
+
+/** An MCP client signed in as this email (added to the allowlist). */
+async function connect(email = "owner@example.com"): Promise<Client> {
+  if (!env.ALLOWED_EMAILS.toLowerCase().includes(email)) env.ALLOWED_EMAILS += `,${email}`;
+  const { accessToken } = await connectClient(env, network, { provider: "github", email });
+  return connectMcp(env, accessToken!);
+}
+
+/** Saves each text through MCP in turn, a minute apart, so the last is the newest. */
+async function saveEach(client: Client, texts: string[]): Promise<void> {
+  for (const text of texts) {
+    await client.callTool({ name: "wishbox_save", arguments: { text } });
+    vi.setSystemTime(Date.now() + 60_000);
+  }
+}
+
+/** The headings the page lists, in order. */
+function readHeadings(html: string): string[] {
+  return [...html.matchAll(/<summary><strong>(.*?)<\/strong>/g)].map((m) => m[1]!);
+}
+
+/** GETs this path as the browser. */
+function view(jar: CookieJar, path = "/memories"): Promise<Response> {
+  return send(env, path, { headers: { cookie: jar.header() } });
+}
+
+describe("reaching the Memories page", () => {
+  it("is linked from the guide, links back, and shows who is signed in with Sign out", async () => {
+    const jar = await signIn();
+
+    const guide = await (await view(jar, "/")).text();
+    const response = await view(jar);
+    const html = await response.text();
+
+    expect(guide).toContain('<a href="/memories">Memories</a>');
+    expect(response.status).toBe(200);
+    expect(html).toContain("Signed in as owner@example.com");
+    expect(html).toContain('action="/auth/sign-out"');
+    expect(html).toContain('<a href="/">');
+  });
+
+  it("sends a signed-out browser to the root page, never caching the answer", async () => {
+    const response = await send(env, "/memories");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("refuses a form posted signed out", async () => {
+    const response = await send(env, "/memories", { method: "POST", headers: { origin: ORIGIN } });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("answers that wishbox isn't set up yet before a sign-in provider has its secrets", async () => {
+    const response = await send(createFakeEnv(), "/memories");
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("isn&#39;t set up yet");
+  });
+
+  it("signs out an email removed from the list on its next visit", async () => {
+    const jar = await signIn();
+    env.ALLOWED_EMAILS = "someone@example.com";
+
+    const response = await view(jar);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/");
+  });
+
+  it("is never cached and runs no script", async () => {
+    const response = await view(await signIn());
+    const html = await response.text();
+
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).not.toContain("script-src");
+    expect(html).not.toContain("<script");
+  });
+});
+
+describe("the list of notes", () => {
+  it("says Nothing saved yet when there are no notes", async () => {
+    const html = await (await view(await signIn())).text();
+
+    expect(html).toContain("Nothing saved yet");
+  });
+
+  it("shows notes saved through MCP by their first line, newest first, opening to the full text", async () => {
+    await saveEach(await connect(), ["\n  Deploy steps\nnpm run deploy", "Second note"]);
+
+    const html = await (await view(await signIn())).text();
+
+    expect(readHeadings(html)).toEqual(["Second note", "Deploy steps"]);
+    expect(html).toContain("<details>");
+    expect(html).toContain("Deploy steps\nnpm run deploy</pre>");
+    expect(html).not.toContain("Nothing saved yet");
+  });
+
+  it("cuts a long first line to 100 characters", async () => {
+    await saveEach(await connect(), ["界".repeat(150)]);
+
+    const html = await (await view(await signIn())).text();
+
+    expect(readHeadings(html)).toEqual(["界".repeat(100)]);
+  });
+
+  it("shows when each note was last saved as a phrase and the exact UTC time, and no expiry", async () => {
+    await saveEach(await connect(), ["Old note"]);
+    vi.setSystemTime(NOW + 3 * DAY_MS);
+
+    const html = await (await view(await signIn())).text();
+
+    expect(html).toContain("3 days ago");
+    expect(html).toContain('<time datetime="2026-12-19T10:00:00.000Z">2026-12-19 10:00 UTC</time>');
+    expect(html).not.toMatch(/expir/i);
+  });
+
+  it("shows note text as text, never as HTML", async () => {
+    await saveEach(await connect(), ['<script>alert("x")</script> & <b>bold</b>']);
+
+    const html = await (await view(await signIn())).text();
+
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<b>bold");
+    expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;");
+  });
+
+  it("never shows another email's notes or an expired one", async () => {
+    await saveEach(await connect("other@example.com"), ["Other's note"]);
+    await saveEach(await connect(), ["Old note"]);
+    vi.setSystemTime(NOW + 31 * DAY_MS);
+    await saveEach(await connect(), ["Fresh note"]);
+
+    const html = await (await view(await signIn())).text();
+
+    expect(readHeadings(html)).toEqual(["Fresh note"]);
+  });
+});
+
+describe("Older", () => {
+  it("lists 20 at a time, newest first, with Older until the last page", async () => {
+    await saveEach(await connect(), Array.from({ length: 45 }, (_, i) => `Note ${i + 1}`));
+    const jar = await signIn();
+
+    const first = await (await view(jar)).text();
+    const third = await (await view(jar, "/memories?offset=40")).text();
+
+    expect(readHeadings(first)).toEqual(Array.from({ length: 20 }, (_, i) => `Note ${45 - i}`));
+    expect(first).toContain('<a href="/memories?offset=20">Older</a>');
+    expect(readHeadings(third)).toEqual(["Note 5", "Note 4", "Note 3", "Note 2", "Note 1"]);
+    expect(third).not.toContain(">Older<");
+  });
+
+  it("shows the newest for an offset that isn't a whole number", async () => {
+    await saveEach(await connect(), ["Only note"]);
+    const jar = await signIn();
+
+    for (const offset of ["-5", "abc", "1.5e3"]) expect(readHeadings(await (await view(jar, `/memories?offset=${offset}`)).text())).toEqual(["Only note"]);
+  });
+});
+
+describe("the search box", () => {
+  it("finds notes containing any keyword split on spaces and commas, best match first, keeping the keywords in the box", async () => {
+    await saveEach(await connect(), ["deploy only", "Deploy with wrangler", "about cats", "部署到生产环境"]);
+
+    const html = await (await view(await signIn(), `/memories?${new URLSearchParams({ keywords: "deploy,wrangler  部署" })}`)).text();
+
+    expect(readHeadings(html)).toEqual(["Deploy with wrangler", "部署到生产环境", "deploy only"]);
+    expect(html).toMatch(/<form method="get" action="\/memories">.*name="keywords" value="deploy,wrangler  部署"/s);
+  });
+
+  it("shows the newest for empty keywords, and says when nothing matches", async () => {
+    await saveEach(await connect(), ["First", "Second"]);
+    const jar = await signIn();
+
+    const empty = await (await view(jar, "/memories?keywords=+,+")).text();
+    const none = await (await view(jar, "/memories?keywords=zebra")).text();
+
+    expect(readHeadings(empty)).toEqual(["Second", "First"]);
+    expect(none).toContain("No notes contain any of these keywords.");
+    expect(none).not.toContain("Nothing saved yet");
+  });
+
+  it("keeps the keywords in the Older link", async () => {
+    await saveEach(await connect(), Array.from({ length: 25 }, (_, i) => `match ${i + 1}`));
+    const jar = await signIn();
+
+    const first = await (await view(jar, "/memories?keywords=match")).text();
+    const second = await (await view(jar, "/memories?keywords=match&offset=20")).text();
+
+    expect(first).toContain('<a href="/memories?keywords=match&amp;offset=20">Older</a>');
+    expect(readHeadings(second)).toEqual(["match 5", "match 4", "match 3", "match 2", "match 1"]);
+    expect(second).toContain('value="match"');
+  });
+
+  it("refuses more than 20 keywords with the store's reason, and escapes what was typed", async () => {
+    const keywords = Array.from({ length: 21 }, (_, i) => `"k${i}"`).join(" ");
+
+    const response = await view(await signIn(), `/memories?${new URLSearchParams({ keywords })}`);
+    const html = await response.text();
+
+    expect(response.status).toBe(400);
+    expect(html).toContain("At most 20 keywords.");
+    expect(html).toContain('value="&quot;k0&quot;');
+  });
+});

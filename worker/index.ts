@@ -16,13 +16,14 @@ import type { AppEnv } from "./http/app-env";
 import { renderHomePage } from "./http/home-page";
 import { escapeHtml, renderPage } from "./http/pages";
 import { addSecurityHeaders } from "./http/security-headers";
+import { memoriesRoutes } from "./http/memories-page";
 import { authorizeRoutes } from "./mcp/authorize-routes";
 import { mcpApiHandler } from "./mcp/mcp-handler";
 import { findOAuthServer } from "./mcp/oauth-server";
 import { deleteExpiredMemories } from "./memories/memory-store";
 
-/** Paths that need a sign-in provider: /mcp, the sign-in routes and the OAuth endpoints. */
-const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth)(\/|$)/;
+/** Paths that need a sign-in provider: /mcp, the sign-in routes, the OAuth endpoints and the Memories page. */
+const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth|memories)(\/|$)/;
 
 const app = new Hono<AppEnv>();
 
@@ -39,6 +40,7 @@ app.use(async (c, next) => {
 
 app.get("/", async (c) => renderHomePage(c.env, new URL(c.req.url).origin, await readSessionEmail(c.env, getCookie(c, SESSION_COOKIE))));
 app.route("/auth", authRoutes);
+app.route("/memories", memoriesRoutes);
 app.route("/", authorizeRoutes);
 
 app.notFound(() => renderPage("Not found", "<p>No such page.</p>", 404));

@@ -72,6 +72,7 @@ function renderConnectGuide(env: Env, origin: string, email: string): string {
   const mcpUrl = `${origin}/mcp`;
   const isBuiltIn = !env.WISHBOX_INSTRUCTIONS?.trim();
   return `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>
+<p><a href="/memories">Memories</a>: see and search your notes.</p>
 <p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
 <h2>Claude Code</h2>
 <p>${renderCopyable("claude-code", `claude mcp add --transport http wishbox ${mcpUrl}`)}</p>

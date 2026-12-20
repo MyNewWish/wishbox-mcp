@@ -37,6 +37,8 @@ export interface DeleteDetail {
 export interface SearchInput {
   keywords?: string[];
   limit: number;
+  /** How many of the best matches to skip, for a page further on; none when left out. */
+  offset?: number;
 }
 
 /** A row of the memories table, as read. */
@@ -136,13 +138,13 @@ export async function searchMemories(env: Env, email: string, input: SearchInput
   );
   const keywords = [...keywordsByKey.values()];
   if (keywords.length > MAX_KEYWORD_COUNT) throw new MemoryError(`At most ${MAX_KEYWORD_COUNT} keywords.`);
-  // ?1 email, ?2 now, ?3 limit, then one parameter per keyword.
-  const score = keywords.length ? keywords.map((_, i) => `(text LIKE ?${i + 4} ESCAPE '\\')`).join(" + ") : "1";
+  // ?1 email, ?2 now, ?3 limit, ?4 offset, then one parameter per keyword.
+  const score = keywords.length ? keywords.map((_, i) => `(text LIKE ?${i + 5} ESCAPE '\\')`).join(" + ") : "1";
   const { results } = await env.DB.prepare(
     `SELECT id, text, saved_at FROM (SELECT id, text, saved_at, ${score} AS score FROM memories WHERE ${VISIBLE_TO_CALLER})
-     WHERE score > 0 ORDER BY score DESC, saved_at DESC, id DESC LIMIT ?3`,
+     WHERE score > 0 ORDER BY score DESC, saved_at DESC, id DESC LIMIT ?3 OFFSET ?4`,
   )
-    .bind(email, Date.now(), input.limit, ...keywords.map(toContainsPattern))
+    .bind(email, Date.now(), input.limit, input.offset ?? 0, ...keywords.map(toContainsPattern))
     .all<MemoryRow>();
   return { items: results.map(toMemory) };
 }
