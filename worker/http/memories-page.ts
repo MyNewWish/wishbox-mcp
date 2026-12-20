@@ -2,23 +2,25 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * /memories: the signed-in email's notes in the browser, through the same store as the MCP tools. Every route needs
- * the page session; every answer is no-store so Back after signing out shows nothing.
+ * /memories: the Notes page, the signed-in email's notes in the browser, through the same store as the MCP tools.
+ * Every route needs the page session; every answer is no-store so Back after signing out shows nothing.
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { readSessionEmail, SESSION_COOKIE } from "../auth/page-session";
-import type { Env } from "../env";
-import { MemoryError } from "../memories/memory-error";
-import { deleteMemory, parseMemoryId, readMemory, saveMemory, searchMemories, updateMemory, type Memory, type MemoryId } from "../memories/memory-store";
+import { MemoryError, MissingMemoryError } from "../memories/memory-error";
+import { cleanKeywords, deleteMemory, parseMemoryId, readMemory, saveMemory, searchMemories, updateMemory, type Memory } from "../memories/memory-store";
 import type { AppEnv } from "./app-env";
-import { escapeHtml, renderPage } from "./pages";
+import { escapeHtml, renderPage, renderSignedInHeader } from "./pages";
 import { requireSameOrigin } from "./same-origin";
 
-/** The Memories routes' types: the bindings, and the signed-in email every route can read. */
-export interface MemoriesEnv extends AppEnv {
+/** The Notes routes' types: the bindings, and the signed-in email every route can read. */
+interface MemoriesEnv extends AppEnv {
   Variables: { email: string };
 }
+
+/** A request to one of the Notes routes, carrying the bindings and the signed-in email. */
+type MemoriesContext = Context<MemoriesEnv>;
 
 /** The /memories routes. */
 export const memoriesRoutes = new Hono<MemoriesEnv>();
@@ -35,8 +37,8 @@ memoriesRoutes.use(async (c, next) => {
   c.res.headers.set("Cache-Control", "no-store");
 });
 
-/** How many notes one page lists. */
-const PAGE_COUNT = 20;
+/** How many memories one page of the list shows. */
+const PAGE_MEMORY_COUNT = 20;
 /** The most characters of a note's first line shown as its heading. */
 const HEADING_LENGTH = 100;
 
@@ -47,7 +49,7 @@ type NoticeCode = keyof typeof NOTICES;
 memoriesRoutes.get("/", (c) => {
   const code = c.req.query("notice") ?? "";
   const notice = Object.hasOwn(NOTICES, code) ? NOTICES[code as NoticeCode] : undefined;
-  return renderMemoryList(c.env, c.get("email"), readView(c.req.query()), { notice });
+  return renderMemoryList(c, readView(c.req.query()), { notice });
 });
 
 memoriesRoutes.post("/", requireSameOrigin(), async (c) => {
@@ -55,43 +57,35 @@ memoriesRoutes.post("/", requireSameOrigin(), async (c) => {
   const text = String(form.text ?? "");
   // A new note is the newest, so the list goes back to its first page.
   const view = { ...readView(form), offset: 0 };
-  try {
-    await saveMemory(c.env, c.get("email"), text);
-  } catch (error) {
-    if (!(error instanceof MemoryError)) throw error;
-    return renderMemoryList(c.env, c.get("email"), view, { notice: error.message, status: 400, addText: text });
-  }
+  const saved = await catchRefusal(() => saveMemory(c.env, c.get("email"), text));
+  if (saved instanceof MemoryError) return renderMemoryList(c, view, { notice: saved.message, status: 400, addText: text });
   return c.redirect(buildListUrl(view, "added"), 303);
 });
 
 memoriesRoutes.get("/:id/edit", async (c) => {
   const view = readView(c.req.query());
-  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
-  if (memory instanceof Response) return memory;
-  return renderEditPage(c.get("email"), memory.id, memory.text, view);
+  const memory = await catchRefusal(() => readMemory(c.env, c.get("email"), parseMemoryId(c.req.param("id"))));
+  if (memory instanceof MemoryError) return renderMissingPage(c, memory, view);
+  return renderEditPage(c, memory, view);
 });
 
 memoriesRoutes.post("/:id/edit", requireSameOrigin(), async (c) => {
   const form = await c.req.parseBody();
-  const text = String(form.text ?? "");
+  const memory = { id: c.req.param("id"), text: String(form.text ?? "") };
   const view = readView(form);
-  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
-  if (memory instanceof Response) return memory;
-  try {
-    await updateMemory(c.env, c.get("email"), memory.id, text);
-  } catch (error) {
-    if (!(error instanceof MemoryError)) throw error;
-    return renderEditPage(c.get("email"), memory.id, text, view, { notice: error.message, status: 400 });
-  }
+  // No read first: a note gone since its form opened gets the update's own refusal, answered like a missing one.
+  const updated = await catchRefusal(() => updateMemory(c.env, c.get("email"), parseMemoryId(memory.id), memory.text));
+  if (updated instanceof MissingMemoryError) return renderMissingPage(c, updated, view);
+  if (updated instanceof MemoryError) return renderEditPage(c, memory, view, { notice: updated.message, status: 400 });
   return c.redirect(buildListUrl(view, "updated"), 303);
 });
 
 memoriesRoutes.get("/:id/delete", async (c) => {
   const view = readView(c.req.query());
-  const memory = await readMemoryOrPage(c.env, c.get("email"), c.req.param("id"), view);
-  if (memory instanceof Response) return memory;
-  return renderMemoriesPage(
-    c.get("email"),
+  const memory = await catchRefusal(() => readMemory(c.env, c.get("email"), parseMemoryId(c.req.param("id"))));
+  if (memory instanceof MemoryError) return renderMissingPage(c, memory, view);
+  return renderNotesPage(
+    c,
     `<p>Delete &ldquo;<strong>${escapeHtml(readHeading(memory.text))}</strong>&rdquo;? This can't be undone.</p>
 <form method="post" action="/memories/${memory.id}/delete">${renderViewInputs(view)}<p><button>Delete</button> <a href="${escapeHtml(buildListUrl(view))}">Cancel</a></p></form>`,
   );
@@ -99,41 +93,37 @@ memoriesRoutes.get("/:id/delete", async (c) => {
 
 memoriesRoutes.post("/:id/delete", requireSameOrigin(), async (c) => {
   const view = readView(await c.req.parseBody());
-  try {
-    await deleteMemory(c.env, c.get("email"), parseMemoryId(c.req.param("id")));
-  } catch (error) {
-    if (!(error instanceof MemoryError)) throw error;
-    return renderMissingPage(c.get("email"), error, view);
-  }
+  const deleted = await catchRefusal(() => deleteMemory(c.env, c.get("email"), parseMemoryId(c.req.param("id"))));
+  if (deleted instanceof MemoryError) return renderMissingPage(c, deleted, view);
   return c.redirect(buildListUrl(view, "deleted"), 303);
 });
 
-/** The signed-in email's unexpired note with the id in this path, or the page saying the wishbox has none. */
-async function readMemoryOrPage(env: Env, email: string, idText: string, view: ListView): Promise<Memory | Response> {
+/** What `run` answers, or the store's refusal as a value for the route to answer with a page; any other error still throws. */
+async function catchRefusal<T>(run: () => Promise<T>): Promise<T | MemoryError> {
   try {
-    return await readMemory(env, email, parseMemoryId(idText));
+    return await run();
   } catch (error) {
-    if (!(error instanceof MemoryError)) throw error;
-    return renderMissingPage(email, error, view);
+    if (error instanceof MemoryError) return error;
+    throw error;
   }
 }
 
 /** The page saying the wishbox has no such note, worded as the store refused, with the way back to the list. */
-function renderMissingPage(email: string, error: MemoryError, view: ListView): Response {
-  return renderMemoriesPage(email, `<p><a href="${escapeHtml(buildListUrl(view))}">Back to the list</a></p>`, { notice: error.message, status: 404 });
+function renderMissingPage(c: MemoriesContext, error: MemoryError, view: ListView): Response {
+  return renderNotesPage(c, `<p><a href="${escapeHtml(buildListUrl(view))}">Back to the list</a></p>`, { notice: error.message, status: 404 });
 }
 
-/** The form editing a note's text, with Cancel back to the list as it was. */
-function renderEditPage(email: string, id: MemoryId, text: string, view: ListView, options: PageOptions = {}): Response {
-  return renderMemoriesPage(
-    email,
-    `<form method="post" action="/memories/${id}/edit">${renderViewInputs(view)}<p>${renderTextArea(text)}</p><p><button>Save changes</button> <a href="${escapeHtml(buildListUrl(view))}">Cancel</a></p></form>`,
+/** The form editing a note's text, with Cancel back to the list as it was. The id is checked by the store before it reaches here. */
+function renderEditPage(c: MemoriesContext, memory: { id: string; text: string }, view: ListView, options: { notice?: string; status?: number } = {}): Response {
+  return renderNotesPage(
+    c,
+    `<form method="post" action="/memories/${memory.id}/edit">${renderViewInputs(view)}<p>${renderTextArea(memory.text)}</p><p><button>Save changes</button> <a href="${escapeHtml(buildListUrl(view))}">Cancel</a></p></form>`,
     options,
   );
 }
 
 /** Which part of the list a browser is looking at, kept in its address: the keywords as typed and how many notes to skip. */
-export interface ListView {
+interface ListView {
   keywordsText: string;
   offset: number;
 }
@@ -145,7 +135,7 @@ function readView(values: Record<string, unknown>): ListView {
 }
 
 /** The address of this part of the list, leaving out what is empty, with the notice to show there if any. */
-export function buildListUrl(view: ListView, notice?: NoticeCode): string {
+function buildListUrl(view: ListView, notice?: NoticeCode): string {
   return `/memories${buildViewQuery(view, notice)}`;
 }
 
@@ -168,43 +158,34 @@ function renderTextArea(text: string): string {
   return `<textarea name="text" rows="6" cols="80" aria-label="Note text">\n${escapeHtml(text)}</textarea>`;
 }
 
-/** The list page for this view: the search box, then the newest notes or the best matches, a page at a time. */
-export async function renderMemoryList(env: Env, email: string, view: ListView, options: ListOptions = {}): Promise<Response> {
+/** The list page for this view: the add and search forms, then the newest notes or the best matches, a page at a time. */
+async function renderMemoryList(c: MemoriesContext, view: ListView, options: { notice?: string; status?: number; addText?: string } = {}): Promise<Response> {
   const addForm = `<form method="post" action="/memories">${renderViewInputs(view)}<p>${renderTextArea(options.addText ?? "")}</p><p><button>Save note</button></p></form>`;
-  const searchForm = `${addForm}\n<form method="get" action="/memories"><p><input type="search" name="keywords" value="${escapeHtml(view.keywordsText)}" aria-label="Keywords, separated by spaces or commas"> <button>Search</button></p></form>`;
-  // Keywords are split like `wishbox search`'s list: on spaces and commas, Chinese ones included.
-  const keywords = view.keywordsText.split(/[\s,，、]+/).filter(Boolean);
-  let items: Memory[];
-  try {
-    // shortcut: an offset shifts by one when a note is saved between pages; a (score, saved_at, id) cursor would not, if that ever matters.
-    ({ items } = await searchMemories(env, email, { keywords, limit: PAGE_COUNT + 1, offset: view.offset }));
-  } catch (error) {
-    if (!(error instanceof MemoryError)) throw error;
-    return renderMemoriesPage(email, searchForm, { notice: error.message, status: 400 });
-  }
-  const empty = keywords.length ? "<p>No notes contain any of these keywords.</p>" : "<p>Nothing saved yet.</p>";
-  const list = items.length ? items.slice(0, PAGE_COUNT).map((memory) => renderMemory(memory, view, Date.now())).join("\n") : empty;
-  // One more than a page was read, to know whether there is an Older page.
-  const older = items.length > PAGE_COUNT ? `\n<p><a href="${escapeHtml(buildListUrl({ ...view, offset: view.offset + PAGE_COUNT }))}">Older</a></p>` : "";
-  return renderMemoriesPage(email, `${searchForm}\n${list}${older}`, options);
-}
-
-/** A short line above the page's content, such as a change done or a refusal, and the status to answer with. */
-export interface PageOptions {
-  notice?: string;
-  status?: number;
-}
-
-/** The list page's options: also the text to put back in the add form after a refusal. */
-export interface ListOptions extends PageOptions {
-  addText?: string;
+  const searchForm = `<form method="get" action="/memories"><p><input type="search" name="keywords" value="${escapeHtml(view.keywordsText)}" aria-label="Keywords, separated by spaces or commas"> <button>Search</button></p></form>`;
+  const forms = `${addForm}\n${searchForm}`;
+  // Keywords are split like `wishbox search`'s list: on spaces and commas, Chinese ones included. The store drops blanks.
+  const keywords = view.keywordsText.split(/[\s,，、]+/);
+  // shortcut: an offset shifts by one when a note is saved between pages; a (score, saved_at, id) cursor would not, if that ever matters.
+  // One more than a page is read, to know whether there is an Older page.
+  const found = await catchRefusal(() => searchMemories(c.env, c.get("email"), { keywords, limit: PAGE_MEMORY_COUNT + 1, offset: view.offset }));
+  if (found instanceof MemoryError) return renderNotesPage(c, forms, { notice: found.message, status: 400 });
+  const { items } = found;
+  const empty = view.offset
+    ? `<p>No more notes. <a href="${escapeHtml(buildListUrl({ ...view, offset: 0 }))}">Back to the first page</a></p>`
+    : cleanKeywords(keywords).length
+      ? "<p>No notes contain any of these keywords.</p>"
+      : "<p>Nothing saved yet.</p>";
+  const renderedAt = Date.now();
+  const list = items.length ? items.slice(0, PAGE_MEMORY_COUNT).map((memory) => renderMemory(memory, view, renderedAt)).join("\n") : empty;
+  const older = items.length > PAGE_MEMORY_COUNT ? `\n<p><a href="${escapeHtml(buildListUrl({ ...view, offset: view.offset + PAGE_MEMORY_COUNT }))}">Older</a></p>` : "";
+  return renderNotesPage(c, `${forms}\n${list}${older}`, options);
 }
 
 /** One note: its heading and when it was last saved, opening to its full text and its Edit and Delete links, which keep the view. */
-function renderMemory(memory: Memory, view: ListView, now: number): string {
+function renderMemory(memory: Memory, view: ListView, renderedAt: number): string {
   const viewQuery = escapeHtml(buildViewQuery(view));
   const savedAt = Date.parse(memory.savedAt);
-  return `<details><summary><strong>${escapeHtml(readHeading(memory.text))}</strong> · ${describeAge(now - savedAt)} (<time datetime="${memory.savedAt}">${memory.savedAt.slice(0, 16).replace("T", " ")} UTC</time>)</summary>
+  return `<details><summary><strong>${escapeHtml(readHeading(memory.text))}</strong> · ${describeAge(renderedAt - savedAt)} (<time datetime="${memory.savedAt}">${memory.savedAt.slice(0, 16).replace("T", " ")} UTC</time>)</summary>
 <pre style="white-space:pre-wrap">${escapeHtml(memory.text)}</pre>
 <p><a href="/memories/${memory.id}/edit${viewQuery}">Edit</a> · <a href="/memories/${memory.id}/delete${viewQuery}">Delete</a></p>
 </details>`;
@@ -224,10 +205,10 @@ function describeAge(ageMs: number): string {
   return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
 }
 
-/** The Memories page around `contentHtml`, which the caller has escaped, with who is signed in, the way back and the notice. */
-export function renderMemoriesPage(email: string, contentHtml: string, options: PageOptions = {}): Response {
+/** The Notes page around `contentHtml`, which the caller has escaped, with who is signed in, the way back and a notice: a change done or a refusal. */
+function renderNotesPage(c: MemoriesContext, contentHtml: string, options: { notice?: string; status?: number } = {}): Response {
   const notice = options.notice ? `\n<p role="status"><strong>${escapeHtml(options.notice)}</strong></p>` : "";
-  const header = `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>
+  const header = `${renderSignedInHeader(c.get("email"))}
 <p><a href="/">Back to the connect guide</a></p>${notice}`;
-  return renderPage("Memories", `${header}\n${contentHtml}`, options.status);
+  return renderPage("Notes", `${header}\n${contentHtml}`, options.status);
 }

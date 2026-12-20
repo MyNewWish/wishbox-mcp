@@ -5,12 +5,19 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { MemoryError } from "../memories/memory-error";
-import { deleteMemory, MAX_KEYWORD_COUNT, MAX_TEXT_BYTES, parseMemoryId, saveMemory, searchMemories, updateMemory } from "../memories/memory-store";
+import {
+  DEFAULT_RECENT_LIMIT,
+  DEFAULT_SEARCH_LIMIT,
+  deleteMemory,
+  MAX_KEYWORD_COUNT,
+  MAX_SEARCH_LIMIT,
+  MAX_TEXT_BYTES,
+  parseMemoryId,
+  saveMemory,
+  searchMemories,
+  updateMemory,
+} from "../memories/memory-store";
 import type { ToolContext } from "./mcp-handler";
-
-const DEFAULT_RECENT_LIMIT = 5;
-const DEFAULT_SEARCH_LIMIT = 10;
-const MAX_SEARCH_LIMIT = 50;
 
 const textSchema = z.string().describe(`The note's text, at most ${MAX_TEXT_BYTES / 1024} KB; its first line is its heading.`);
 const idSchema = z.string().describe("The note's id, as the user gave it.");
@@ -66,11 +73,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       inputSchema: searchInputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    (input) => {
-      const hasKeywords = input.keywords?.some((keyword) => keyword.trim()) ?? false;
-      const limit = Math.min(input.limit ?? (hasKeywords ? DEFAULT_SEARCH_LIMIT : DEFAULT_RECENT_LIMIT), MAX_SEARCH_LIMIT);
-      return answer(() => searchMemories(ctx.env, ctx.email, { keywords: input.keywords, limit }));
-    },
+    (input) => answer(() => searchMemories(ctx.env, ctx.email, input)),
   );
   server.registerTool(
     "wishbox_update",

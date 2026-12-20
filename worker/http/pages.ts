@@ -22,3 +22,8 @@ ${bodyHtml}
   responseHeaders.set("content-type", "text/html; charset=utf-8");
   return new Response(html, { status, headers: responseHeaders });
 }
+
+/** The line at the top of every signed-in page: who is signed in, and Sign out. */
+export function renderSignedInHeader(email: string): string {
+  return `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>`;
+}

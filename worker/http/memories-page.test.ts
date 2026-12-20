@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The Memories page, as a signed-in browser sees it: recent notes, search, Older, and adding, editing and deleting notes.
+// The Notes page (/memories), as a signed-in browser sees it: recent notes, search, Older, and adding, editing and deleting notes.
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
@@ -75,7 +75,7 @@ function view(jar: CookieJar, path = "/memories"): Promise<Response> {
   return send(env, path, { headers: { cookie: jar.header() } });
 }
 
-describe("reaching the Memories page", () => {
+describe("reaching the Notes page", () => {
   it("is linked from the guide, links back, and shows who is signed in with Sign out", async () => {
     const jar = await signIn();
 
@@ -83,8 +83,12 @@ describe("reaching the Memories page", () => {
     const response = await view(jar);
     const html = await response.text();
 
-    expect(guide).toContain('<a href="/memories">Memories</a>');
+    expect(guide).toContain('<a href="/memories">Notes</a>');
     expect(response.status).toBe(200);
+    expect(html).toContain("<title>Notes · wishbox</title>");
+    expect(html).toContain("<h1>Notes</h1>");
+    // Page text says "notes", never "memory"; only addresses keep /memories.
+    expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/memor(y|ies)/i);
     expect(html).toContain("Signed in as owner@example.com");
     expect(html).toContain('action="/auth/sign-out"');
     expect(html).toContain('<a href="/">');
@@ -202,6 +206,18 @@ describe("Older", () => {
     expect(first).toContain('<a href="/memories?offset=20">Older</a>');
     expect(readHeadings(third)).toEqual(["Note 5", "Note 4", "Note 3", "Note 2", "Note 1"]);
     expect(third).not.toContain(">Older<");
+  });
+
+  it("says there are no more notes past the last page, linking back to the first", async () => {
+    await saveEach(await connect(), ["Only note"]);
+    const jar = await signIn();
+
+    const html = await (await view(jar, "/memories?offset=40")).text();
+
+    expect(readHeadings(html)).toEqual([]);
+    expect(html).toContain("No more notes.");
+    expect(html).toContain('<a href="/memories">Back to the first page</a>');
+    expect(html).not.toContain("Nothing saved yet");
   });
 
   it("shows the newest for an offset that isn't a whole number", async () => {
@@ -399,6 +415,20 @@ describe("editing a note", () => {
       expect(await posted.text()).toContain("Nothing in the wishbox has that id.");
     }
     expect(await searchTexts(await connect("other@example.com"), ["note"])).toEqual(["Other's note"]);
+  });
+
+  it("answers a note deleted after its form was opened like a missing one", async () => {
+    const client = await connect();
+    const [id] = await saveEach(client, ["Short-lived"]);
+    const jar = await signIn();
+
+    expect((await view(jar, `/memories/${id}/edit`)).status).toBe(200);
+    await client.callTool({ name: "wishbox_delete", arguments: { id } });
+    const posted = await post(jar, `/memories/${id}/edit`, { text: "Too late" });
+
+    expect(posted.status).toBe(404);
+    expect(await posted.text()).toContain("Nothing in the wishbox has that id.");
+    expect(await searchTexts(client, ["Too late"])).toEqual([]);
   });
 
   it("refuses a post from another site or signed out, changing nothing", async () => {

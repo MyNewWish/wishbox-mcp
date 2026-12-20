@@ -12,7 +12,7 @@ import type { Env } from "../env";
 import { buildCallbackUrl } from "../mcp/authorize-routes";
 import { instructionsInUse } from "../mcp/instructions";
 import { readRetentionDays } from "../memories/retention";
-import { escapeHtml, renderPage } from "./pages";
+import { escapeHtml, renderPage, renderSignedInHeader } from "./pages";
 import { SECURITY_HEADERS } from "./security-headers";
 
 /** Shows each copy button and makes it copy its target's text. Optional: the text stays selectable without it. */
@@ -74,8 +74,8 @@ function renderSignIn(providers: SignInProvider[]): string {
 function renderConnectGuide(env: Env, origin: string, email: string): string {
   const mcpUrl = `${origin}/mcp`;
   const isBuiltIn = !env.WISHBOX_INSTRUCTIONS?.trim();
-  return `<form method="post" action="/auth/sign-out"><p>Signed in as ${escapeHtml(email)} <button>Sign out</button></p></form>
-<p><a href="/memories">Memories</a>: see and search your notes.</p>
+  return `${renderSignedInHeader(email)}
+<p><a href="/memories">Notes</a>: see and search your notes.</p>
 <p>wishbox keeps notes that all your AI sessions share. Connect each AI app with this MCP URL: ${renderCopyable("mcp-url", mcpUrl)}</p>
 ${renderAgentSections(mcpUrl)}
 <h2>Trigger words</h2>

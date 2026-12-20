@@ -20,7 +20,7 @@ wishbox becomes five plain commands, all starting with `wishbox`, and nothing ha
 
 A note is just its text; its first line is its heading. The server instructions shrink to one line and each tool's description to one sentence that starts with its trigger.
 
-Signed in on the page, I get a Memories page to see my recent notes, search, add, edit and delete them, under the same rules. The signed-in connect guide gets one section per agent with its exact setup, how sign-in starts, and a line to paste into its instructions file.
+Signed in on the page, I get the Notes page to see my recent notes, search, add, edit and delete them, under the same rules. The signed-in connect guide gets one section per agent with its exact setup, how sign-in starts, and a line to paste into its instructions file.
 
 ## User Stories
 
@@ -48,22 +48,22 @@ Signed in on the page, I get a Memories page to see my recent notes, search, add
 17. As the owner of a wishbox already deployed with v1, I want my notes kept through the upgrade, with their text, ids, saved times and expiry, so that updating loses nothing.
 18. As the owner, I want a note's expiry set when it's saved or updated, so that changing `RETENTION_DAYS` later affects only notes saved or updated after that.
 
-### Reaching the Memories page
+### Reaching the Notes page
 
-19. As a signed-in user, I want a link from the connect guide to a Memories page, so that I find it without knowing its address.
-20. As a signed-out visitor, I want the Memories page to send me to sign in, so that nobody sees notes without an allowed email.
-21. As the owner, I want the Memories page unreachable before sign-in is set up, so that a half-configured wishbox shows nothing.
+19. As a signed-in user, I want a link from the connect guide to the Notes page, so that I find it without knowing its address.
+20. As a signed-out visitor, I want the Notes page to send me to sign in, so that nobody sees notes without an allowed email.
+21. As the owner, I want the Notes page unreachable before sign-in is set up, so that a half-configured wishbox shows nothing.
 22. As a user removed from `ALLOWED_EMAILS`, I want to be signed out on my next visit, so that removal takes effect at once in the browser too.
-23. As a user, I want the Memories page to show "Signed in as <email>", Sign out and a link back to the guide, so that I know whose notes these are.
+23. As a user, I want the Notes page to show "Signed in as <email>", Sign out and a link back to the guide, so that I know whose notes these are.
 
 ### Seeing and searching on the page
 
-24. As a user, I want the Memories page to list my newest notes, 20 at a time, with "Older" for the next 20, so that I can browse everything.
+24. As a user, I want the Notes page to list my newest notes, 20 at a time, with "Older" for the next 20, so that I can browse everything.
 25. As a user, I want each note shown by its first line and when it was last saved or updated, with its full text when I open it, so that the list stays short.
 26. As a user, I want that time shown as "3 days ago" with the exact UTC time, and no expiry date, so that the page shows what I care about.
 27. As a user, I want a search box that takes keywords separated by spaces or commas and finds notes containing any of them, best match first, so that it behaves like `wishbox search`.
 28. As a user, I want an empty search to show the newest notes, and my keywords kept in the page address across Older, Back and reload, so that I don't lose my view.
-29. As a user with nothing saved, I want "Nothing saved yet" with the add form, so that the empty page makes sense.
+29. As a user with nothing saved, I want "Nothing saved yet" with the add form, and "No more notes." with a link back past the last page, so that an empty page makes sense.
 30. As a user, I want notes saved by any agent to appear on the page, and the other way round, so that there is one store.
 
 ### Adding, editing and deleting on the page
@@ -80,7 +80,7 @@ Signed in on the page, I get a Memories page to see my recent notes, search, add
 37. As a user, I want never to see another email's notes, on the page or through any tool, so that notes stay private.
 38. As a user, I want every add, edit and delete form refused when sent from another site, so that a page elsewhere can't act on my wishbox.
 39. As a user, I want note text always shown as text, never as HTML, so that nothing saved can change the page.
-40. As a user, I want the Memories pages never cached by the browser, so that Back after signing out shows nothing.
+40. As a user, I want the Notes pages never cached by the browser, so that Back after signing out shows nothing.
 41. As a user, I want the page to work without JavaScript, so that it works under the strict page security rules.
 
 ### Connecting each agent
@@ -115,12 +115,12 @@ Signed in on the page, I get a Memories page to see my recent notes, search, add
 - **Instructions.** Built-in, one line: "Call wishbox tools only when the user's message starts with `wishbox` (save, recent, search, update, delete); never otherwise. Update and delete take an id." `WISHBOX_INSTRUCTIONS` still replaces it.
 - **Tool descriptions** are one sentence each, beginning with the command they serve ("Only for `wishbox save …`: …"). The search tool's description also tells the AI to expand `wishbox search` requests into related keywords: synonyms, other spellings, English and Chinese. Field details sit in each input field's own description. No tool text uses the word "memory".
 - **Prompts.** Five MCP prompts: save, recent, search, update, delete.
-- **Memories page.** Server-rendered HTML with forms, no JavaScript required, under the page's existing Content-Security-Policy (only the hash-allowed copy script). One list route showing recent notes or a search from query parameters (keywords, cursor), 20 per page with "Older", each note in a native disclosure element showing its full text, plus the add form. Add is a POST; edit is a GET of a pre-filled form and a POST; delete is a GET of a confirmation page and a POST. Each POST redirects back to the list keeping the keywords, with a short notice; a refused add or edit answers the form again with the reason and the entered text.
-- **Who is signed in.** Every Memories route reads the email from the page session cookie, re-checked against `ALLOWED_EMAILS`. Signed out, GETs redirect to the root page and POSTs are refused. Before setup, they answer like the other sign-in paths. Every POST is behind the same-origin check. Every Memories response is no-store.
+- **Notes page** (at `/memories`). Server-rendered HTML with forms, no JavaScript required, under the page's existing Content-Security-Policy (only the hash-allowed copy script). One list route showing recent notes or a search from query parameters (keywords, cursor), 20 per page with "Older", each note in a native disclosure element showing its full text, plus the add form. Add is a POST; edit is a GET of a pre-filled form and a POST; delete is a GET of a confirmation page and a POST. Each POST redirects back to the list keeping the keywords, with a short notice; a refused add or edit answers the form again with the reason and the entered text.
+- **Who is signed in.** Every Notes page route reads the email from the page session cookie, re-checked against `ALLOWED_EMAILS`. Signed out, GETs redirect to the root page and POSTs are refused. Before setup, they answer like the other sign-in paths. Every POST is behind the same-origin check. Every Notes page response is no-store.
 - **One store.** The page calls the same store functions as the tools, so limits, expiry, privacy, matching and messages are identical.
 - **Times** on the page: savedAt only, as a relative phrase next to the exact UTC time. No expiry is shown; the guide states the retention rule once.
 - **Guide.** The signed-in guide gains one disclosure section per agent (Claude Code; claude.ai and Claude Desktop; Codex; ChatGPT; Gemini CLI; Cursor; VS Code with GitHub Copilot; other MCP clients), each with its snippet using the real URL and a copy button, how sign-in starts, any plan or policy limit, and the paste-in line: "When my message starts with `wishbox`, use the wishbox MCP tools. Otherwise don't use them." naming that agent's instructions file. It lists the five commands. Snippets follow the vendors' docs as checked on 2026-12-20 (agent-connect.md beside this spec).
-- **Navigation.** The guide links to Memories; Memories links back; both show the signed-in email and Sign out.
+- **Navigation.** The guide links to the Notes page; the Notes page links back; both show the signed-in email and Sign out.
 
 ## Testing Decisions
 

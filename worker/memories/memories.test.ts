@@ -391,6 +391,7 @@ describe("upgrading a v1 database", () => {
   /** An env whose database is as a v1 deploy left it: migrations 1 and 2 applied, holding these v1 rows. */
   function createV1Env(rows: { id: string; email: string; title: string; text: string; tags: string[]; savedAt: number; expiresAt: number }[]): FakeEnv {
     const v1Env = withGitHubSignIn(createFakeEnv());
+    // Seeded directly: v1's tools that wrote title and tags are gone, so no Worker request can make these rows any more.
     const db = v1Env.DB.sqlite;
     db.exec(memoriesSql);
     const insert = db.prepare("INSERT INTO memories (id, email, title, text, tags, saved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)");

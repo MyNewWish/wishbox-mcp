@@ -22,7 +22,7 @@ import { mcpApiHandler } from "./mcp/mcp-handler";
 import { findOAuthServer } from "./mcp/oauth-server";
 import { deleteExpiredMemories } from "./memories/memory-store";
 
-/** Paths that need a sign-in provider: /mcp, the sign-in routes, the OAuth endpoints and the Memories page. */
+/** Paths that need a sign-in provider: /mcp, the sign-in routes, the OAuth endpoints and the Notes page. */
 const SIGN_IN_PATH = /^\/(mcp|authorize|auth|oauth|memories)(\/|$)/;
 
 const app = new Hono<AppEnv>();

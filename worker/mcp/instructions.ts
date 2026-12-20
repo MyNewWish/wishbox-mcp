@@ -39,10 +39,10 @@ const PROMPTS = [
 export function registerPrompts(server: McpServer): void {
   for (const { command, description, arguments: promptArguments } of PROMPTS) {
     const argsSchema = z.object(
-      Object.fromEntries(promptArguments.map((a) => [a.name, "isOptional" in a ? z.string().optional().describe(a.description) : z.string().describe(a.description)])),
+      Object.fromEntries(promptArguments.map((argument) => [argument.name, "isOptional" in argument ? z.string().optional().describe(argument.description) : z.string().describe(argument.description)])),
     );
     server.registerPrompt(`wishbox_${command}`, { description, argsSchema }, (args: Record<string, string | undefined> = {}) => {
-      const text = [`wishbox ${command}`, ...promptArguments.map((a) => args[a.name])].filter(Boolean).join(" ");
+      const text = [`wishbox ${command}`, ...promptArguments.map((argument) => args[argument.name])].filter(Boolean).join(" ");
       return { messages: [{ role: "user", content: { type: "text", text } }] };
     });
   }
