@@ -2,6 +2,8 @@
 
 Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, and find it later from claude.ai, Claude Desktop or any other MCP client. wishbox is an MCP server on your own Cloudflare account: it costs nothing on the free plan, and the Deploy button never deploys anything else. Each client signs in with GitHub (or Google), and only the emails you list get in.
 
+wishbox does one simple job: it shares notes across your AI sessions while costing as few tokens as possible. It isn't a memory system and doesn't search by meaning. Your AI uses it only when your message starts with `wishbox`. The AI reads one line of instructions and four short tools, and searching finds notes that contain the keywords your AI picks for you.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MyNewWish/wishbox-mcp)
 
 ## 1. Deploy
