@@ -12,8 +12,6 @@ wishbox does one simple job: it shares notes across your AI sessions while costi
 
 [▶ Watch the video on YouTube](https://www.youtube.com/watch?v=WrF9-QFwxMo) (about 3 minutes). It compares 11 MCP memory servers (claude-mem, Mem0, Cognee, Graphiti, Supermemory, Engram, basic-memory, mcp-memory-service and more), then shows why wishbox stays simple: four tools, one trigger word, no semantic search, and notes that expire. The full survey, with sources for every number, is in [.scratch/research/mcp-memory-survey.md](.scratch/research/mcp-memory-survey.md).
 
-Chapters: [0:00](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=0s) Every AI session is an island · [0:15](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=15s) 11 memory MCP servers compared · [0:37](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=37s) The cost of remembering everything · [1:02](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=62s) 29 tools vs 4 · [1:16](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=76s) One job, one trigger word · [1:33](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=93s) Demo: Claude Code to claude.ai · [1:56](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=116s) Why no semantic search · [2:25](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=145s) Every note expires · [2:40](https://www.youtube.com/watch?v=WrF9-QFwxMo&t=160s) Deploy it free on Cloudflare
-
 ## 1. Deploy
 
 Click the button and sign in to Cloudflare and GitHub. The form asks for two values:
