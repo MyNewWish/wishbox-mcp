@@ -1,8 +1,48 @@
 # wishbox
 
-Shared memory for your AI sessions. Say `wishbox save <text>` in Claude Code, and find it later from claude.ai, Claude Desktop or any other MCP client. wishbox is an MCP server on your own Cloudflare account: it costs nothing on the free plan, and the Deploy button never deploys anything else. Each client signs in with GitHub (or Google), and only the emails you list get in.
+Say `wishbox` in one AI chat, pick it up in another. No copy and paste.
 
-wishbox does one simple job: it shares notes across your AI sessions while costing as few tokens as possible. It isn't a memory system and doesn't search by meaning. Your AI uses it only when your message starts with `wishbox`. The AI reads one line of instructions and four short tools, and searching finds notes that contain the keywords your AI picks for you.
+## How I use it
+
+### Save now, think later
+
+I find a good article but don't want to stop what I'm doing. In Claude Code:
+
+> **Me:** wishbox, remember this article and its links: …
+>
+> **Claude:** Saved as `m_3kq9xa2b`.
+
+Later, in a new session:
+
+> **Me:** wishbox, retrieve my last message.
+>
+> **Claude:** Your newest note, saved 2 hours ago: the article and its three links.
+>
+> **Me:** Break it down into a kids' story, then plan a YouTube video from it.
+
+### Look someone up
+
+A LinkedIn connection request comes in. In Claude Desktop:
+
+> **Me:** wishbox, remember this profile: …
+>
+> **Claude:** Saved as `m_7hd2pw0c`.
+
+Then in another AI app:
+
+> **Me:** wishbox, what's the last message?
+>
+> **Claude:** Your newest note: the LinkedIn profile you saved.
+>
+> **Me:** Pull more information about this person: their experience and their company. Use verified data only.
+
+wishbox only carries the note from one chat to the next; the story, the video plan and the research come from the AI app you're talking to.
+
+## What it is
+
+wishbox is an MCP server on your own Cloudflare account. It costs nothing on the free plan, and the Deploy button never deploys anything else. Each client signs in with GitHub (or Google), and only the emails you list get in. It works with Claude Code, claude.ai, Claude Desktop and any other MCP client.
+
+wishbox does one simple job: it shares notes across your AI sessions while costing as few tokens as possible. It isn't a memory system and doesn't search by meaning. Your AI uses it only when your message starts with `wishbox` (see [Trigger words](#trigger-words)). The AI reads one line of instructions and four short tools, and searching finds notes that contain the keywords your AI picks for you. Every note expires, 30 days after it was last saved by default.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MyNewWish/wishbox-mcp)
 
