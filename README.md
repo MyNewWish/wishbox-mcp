@@ -28,7 +28,7 @@ A LinkedIn connection request comes in. In Claude Desktop:
 >
 > **Claude:** Saved as `m_7hd2pw0c`.
 
-Then in another AI app:
+Then in another AI app Muse:
 
 > **Me:** wishbox, what's the last message?
 >
