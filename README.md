@@ -32,7 +32,7 @@ Then in another AI app Muse:
 
 > **Me:** wishbox, what's the last message?
 >
-> **Claude:** Your newest note: the LinkedIn profile you saved.
+> **Muse:** Your newest note: the LinkedIn profile you saved.
 >
 > **Me:** Pull more information about this person: their experience and their company. Use verified data only.
 
